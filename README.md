@@ -30,7 +30,8 @@ answers, and the chat header shows "Offline mode".
 2. On [vercel.com](https://vercel.com), choose **Add New → Project**, import this GitHub repo, keep the
    framework preset as **Other** with no build command, and deploy.
 3. In **Project → Settings → Environment Variables**, add `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`,
-   default `gemini-3.8-flash`). Redeploy.
+   default `gemini-3.8-flash`; `GEMINI_FALLBACK_MODELS`, default `gemini-3.6-flash,gemini-3.5-flash-lite`,
+   used when the main model is busy). Redeploy.
 4. Open the site, sign in, open **Ask Campus Bus AI**. The header should say "Powered by Gemini".
 
 Run locally with the function: `npm i -g vercel`, copy `.env.example` to `.env.local` with your key, then `vercel dev`.

@@ -5,6 +5,11 @@
    -> 200 { text }   |   4xx/5xx { error }                                                  */
 
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+// Tried in order when the main model is overloaded (503) or rate limited (429).
+const FALLBACKS = (process.env.GEMINI_FALLBACK_MODELS || 'gemini-3.6-flash,gemini-3.5-flash-lite')
+  .split(',').map(m => m.trim()).filter(m => m && m !== MODEL);
+const BUSY = new Set([429, 500, 503, 504]);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 // Best-effort per-instance rate limit (serverless instances do not share memory).
@@ -55,25 +60,37 @@ module.exports = async (req, res) => {
   const context = clean(JSON.stringify(body?.context ?? {}), 40_000);
   const system = `${SYSTEM}\n\nLIVE DATA (JSON):\n${context}`;
 
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: system }] },
+    contents,
+    generationConfig: { temperature: 0.3, maxOutputTokens: 500 }
+  });
+  const call = model => fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+    body: payload
+  });
+
   try {
-    const r = await fetch(`${API}/${encodeURIComponent(MODEL)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents,
-        generationConfig: { temperature: 0.3, maxOutputTokens: 500 }
-      })
-    });
-    const data = await r.json().catch(() => ({}));
+    // Main model gets one quick retry; then each fallback model gets one try.
+    const plan = [MODEL, MODEL, ...FALLBACKS];
+    let r, data, used;
+    for (let i = 0; i < plan.length; i++) {
+      used = plan[i];
+      if (i === 1) await sleep(700);
+      r = await call(used);
+      data = await r.json().catch(() => ({}));
+      if (r.ok || !BUSY.has(r.status)) break;
+      console.warn('Gemini busy', used, r.status);
+    }
     if (!r.ok) {
-      console.error('Gemini error', r.status, data?.error?.message);
+      console.error('Gemini error', used, r.status, data?.error?.message);
       // Pass Google's error status/message through (never contains the key) so setup problems are easy to spot.
-      return res.status(502).json({ error: 'The AI service returned an error', upstream: r.status, detail: data?.error?.status, message: String(data?.error?.message || '').slice(0, 300) });
+      return res.status(502).json({ error: 'The AI service returned an error', upstream: r.status, detail: data?.error?.status, model: used, message: String(data?.error?.message || '').slice(0, 300) });
     }
     const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
     if (!text) return res.status(502).json({ error: 'The AI service returned no answer' });
-    return res.status(200).json({ text });
+    return res.status(200).json({ text, model: used });
   } catch (e) {
     console.error('Gemini request failed', e);
     return res.status(502).json({ error: 'Could not reach the AI service' });
