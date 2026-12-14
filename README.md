@@ -17,7 +17,17 @@ Landing → Sign In (or Guest/Demo) → animated bus loader (~2.8 s) → Dashboa
 ## Roles
 - Students and guests can view routes and report delays.
 - Only transport staff can mark a bus departed, undo it, set the stop the bus is at, or clear a delay. Demo staff IDs: `TRANSPORT01`, `DRIVER04` (any 4+ character password), or the "Sign in as Transport Staff (Demo)" button. Staff accounts are listed in `data.js` (`staff`). In production, enforce this on the server.
-- Admins can also add, edit, reorder and delete stops and routes from **Manage Routes** in the sidebar. Demo admin ID: `ADMIN01`, or the "Sign in as Admin (Demo)" button. Route changes are saved in the browser (localStorage) for now, so they only show on that device; connect a shared database (for example Vercel KV, Supabase or Firebase) to make them reach every student.
+- Admins can also add, edit, reorder and delete stops and routes from **Manage Routes** in the sidebar (ID `ADMIN01`).
+  With the shared database connected (below), the password is checked by the server against `ADMIN_PASSWORD`,
+  and saved routes reach every student. Without it, the demo admin works with any password and changes stay
+  in that browser only.
+
+## Shared routes (Upstash Redis on Vercel)
+`api/routes.js` stores the route list in Redis. Anyone can read it; saving needs the admin password.
+1. In the Vercel project, open **Storage** (or the Marketplace), add **Upstash for Redis**, and connect it to this
+   project. It adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
+2. In **Settings → Environment Variables**, add `ADMIN_PASSWORD` (a long password only transport admins know).
+3. Redeploy. The Manage Routes page then says "Changes are saved for every student".
 
 ## AI assistant (Gemini)
 The chat calls `CampusAI.ask()` in `ai.js`. In the default `auto` mode it sends the question, the last 10 chat

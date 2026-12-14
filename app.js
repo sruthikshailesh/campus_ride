@@ -19,6 +19,32 @@ const ensureLive = (live = D.live) => D.routes.forEach(r => {
   if (live[r.id].pos >= r.stops.length) live[r.id].pos = 0;
 });
 ensureLive();
+
+// Shared routes for every student: /api/routes on Vercel (Upstash Redis). Off when no database is connected.
+const shared = { on: false, key: '' };
+async function adminCall(body, key = shared.key) {
+  let r;
+  try { r = await fetch('/api/routes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-key': key }, body: JSON.stringify(body) }); }
+  catch { throw new Error('Could not reach the server. Check your connection and try again.'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Save failed (HTTP ${r.status}).`);
+  return data;
+}
+async function loadShared() {
+  if (!/^https?:$/.test(location.protocol)) return;
+  try {
+    const r = await fetch('/api/routes', { cache: 'no-store' });
+    if (!r.ok) return;
+    const data = await r.json();
+    if (!data.shared) return;
+    shared.on = true;
+    const list = Array.isArray(data.routes) && data.routes.length ? data.routes : structuredClone(DEFAULT_ROUTES);
+    if (JSON.stringify(list) === JSON.stringify(D.routes)) return;
+    D.routes.splice(0, D.routes.length, ...list);
+    if (adm.sel !== 'new') adm.draft = null;
+    routesChanged();
+  } catch { /* offline or no function: keep what we have */ }
+}
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const state = {
@@ -224,14 +250,27 @@ $('#signForm').addEventListener('submit', e => {
   if (!id || !okId || pw.length < 4) { const f = $('#signForm'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); return; }
   const raw = id.includes('@') ? id.split('@')[0].split(/[._]/)[0] : id.toUpperCase();
   const st = D.staff.find(x => x.id === id.toUpperCase());
-  state.user = st ? { name: st.name, route: $('#myRoute').value, guest: false, staff: true, admin: !!st.admin, role: st.role }
+  const user = st ? { name: st.name, route: $('#myRoute').value, guest: false, staff: true, admin: !!st.admin, role: st.role }
     : { name: id.includes('@') ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw, route: $('#myRoute').value, guest: false, staff: false, role: 'Student' };
+  if (user.admin && shared.on) {
+    // With the shared database on, the admin password is checked by the server (ADMIN_PASSWORD in Vercel).
+    const btn = $('#signForm button[type=submit]'); btn.disabled = true;
+    adminCall({ check: true }, pw).then(() => { shared.key = pw; state.user = user; show('loading'); })
+      .catch(err => { fieldErr('#fPw', '#ePw', err.message); })
+      .finally(() => { btn.disabled = false; });
+    return;
+  }
+  state.user = user;
   show('loading');
 });
 $('#guest').addEventListener('click', () => { state.user = { name: 'Student', route: $('#myRoute').value, guest: true, staff: false, role: 'Guest' }; show('loading'); });
 const demoSignIn = id => { $('#uid').value = id; $('#pw').value = 'demo'; fieldErr('#fId', '#eId'); fieldErr('#fPw', '#ePw'); $('#signForm').requestSubmit(); };
 $('#staffDemo').addEventListener('click', () => demoSignIn('TRANSPORT01'));
-$('#adminDemo').addEventListener('click', () => demoSignIn('ADMIN01'));
+$('#adminDemo').addEventListener('click', () => {
+  if (!shared.on) return demoSignIn('ADMIN01');
+  $('#uid').value = 'ADMIN01'; $('#pw').value = ''; fieldErr('#fId', '#eId');
+  fieldErr('#fPw', '#ePw', 'Enter the admin password you set in Vercel.'); $('#pw').focus();
+});
 
 /* ============ loader ============ */
 const stopsX = [70, 180, 290, 400, 510];
@@ -280,6 +319,7 @@ function enterApp() {
   $('#roleTag').textContent = u.admin ? 'Admin' : 'Transport staff';
   $('#navAdmin').hidden = !u.admin;
   if (mine) state.open.listOverview = mine.id;
+  loadShared();
   panel('overview');
   renderAll();
 }
@@ -422,7 +462,7 @@ $('#sideNav').addEventListener('click', e => {
 const closeSide = () => { $('#side').classList.remove('open'); $('#scrim').classList.remove('open'); };
 $('#menuBtn').addEventListener('click', () => { $('#side').classList.add('open'); $('#scrim').classList.add('open'); });
 $('#scrim').addEventListener('click', closeSide);
-$('#signOut').addEventListener('click', () => { closeChat(); adm.draft = null; adm.armed = ''; state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; chatHistory.length = 0; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
+$('#signOut').addEventListener('click', () => { closeChat(); adm.draft = null; adm.armed = ''; shared.key = ''; state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; chatHistory.length = 0; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
 
 /* ----- global search ----- */
 let hits = [], act = 0;
@@ -583,11 +623,23 @@ $('#chips').addEventListener('click', e => { const b = e.target.closest('button'
 addEventListener('resize', () => { if (state.chatOpen) $('#shell').classList.toggle('docked', wide()); });
 
 /* ============ admin: manage routes and stops ============ */
-const adm = { sel: null, draft: null, err: '', armed: '' };
+const adm = { sel: null, draft: null, err: '', armed: '', busy: false };
 const isTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 const nextRouteId = () => String(Math.max(0, ...D.routes.map(r => parseInt(r.id, 10) || 0)) + 1).padStart(2, '0');
-function saveRoutes() {
-  try { localStorage.setItem(ROUTES_KEY, JSON.stringify(D.routes)); return true; } catch { return false; }
+// Save a new route list: to the shared database when it is on, otherwise to this browser.
+async function commitRoutes(next, done, body = { routes: next }) {
+  adm.busy = true; renderAdmin();
+  try {
+    if (shared.on) await adminCall(body);
+    else try { if (body.reset) localStorage.removeItem(ROUTES_KEY); else localStorage.setItem(ROUTES_KEY, JSON.stringify(next)); } catch { }
+  } catch (err) {
+    adm.busy = false; adm.err = err.message; renderAdmin(); return false;
+  }
+  adm.busy = false;
+  D.routes.splice(0, D.routes.length, ...next);
+  done();
+  routesChanged();
+  return true;
 }
 function routesChanged() {
   ensureLive(state.live); Object.keys(state.live).forEach(sync);
@@ -643,7 +695,9 @@ function renderAdmin() {
       ${adm.sel === 'new' ? `<button type="button" class="btn ghost" data-op="cancel">Cancel</button>`
         : `<button type="button" class="btn ghost danger" data-op="delete">${icon('trash')}${adm.armed === 'delete' ? 'Click again to delete' : 'Delete route'}</button>`}
     </div>
-    <p class="hint">Changes are saved in this browser for now. They will reach every student once a shared database is connected.</p>`;
+    <p class="hint">${shared.on ? 'Changes are saved for every student as soon as you save.' : 'Changes are saved in this browser only. Connect the shared database in Vercel so every student sees them.'}</p>`;
+  $$('#admForm button').forEach(b => { if (adm.busy) b.disabled = true; });
+  $('#admNew').disabled = $('#admReset').disabled = adm.busy;
   $('#admReset').textContent = adm.armed === 'reset' ? 'Click again to reset' : 'Reset to original routes';
 }
 function validate(d) {
@@ -663,9 +717,8 @@ $('#admRoutes').addEventListener('click', e => { const b = e.target.closest('[da
 $('#admNew').addEventListener('click', () => pickRoute('new'));
 $('#admReset').addEventListener('click', () => {
   if (adm.armed !== 'reset') { adm.armed = 'reset'; return renderAdmin(); }
-  D.routes.splice(0, D.routes.length, ...structuredClone(DEFAULT_ROUTES));
-  try { localStorage.removeItem(ROUTES_KEY); } catch { }
-  adm.draft = null; adm.armed = ''; routesChanged(); toast('Routes reset to the original six.');
+  adm.armed = '';
+  commitRoutes(structuredClone(DEFAULT_ROUTES), () => { adm.draft = null; toast('Routes reset to the original six.'); }, { reset: true });
 });
 $('#admForm').addEventListener('input', e => {
   const t = e.target, d = adm.draft;
@@ -699,9 +752,8 @@ $('#admForm').addEventListener('click', e => {
   if (op === 'delete') {
     if (adm.armed !== 'delete') { adm.armed = 'delete'; return renderAdmin(); }
     if (D.routes.length === 1) { adm.err = 'Keep at least one route.'; adm.armed = ''; return renderAdmin(); }
-    const id = adm.sel;
-    D.routes.splice(D.routes.findIndex(r => r.id === id), 1);
-    saveRoutes(); adm.draft = null; adm.armed = ''; routesChanged(); toast(`Route ${id} deleted.`);
+    const id = adm.sel; adm.armed = '';
+    commitRoutes(D.routes.filter(r => r.id !== id), () => { adm.draft = null; toast(`Route ${id} deleted.`); });
     return;
   }
   renderAdmin();
@@ -715,15 +767,16 @@ $('#admForm').addEventListener('submit', e => {
   adm.err = validate(d); adm.armed = '';
   if (adm.err) return renderAdmin();
   d.origin = d.stops[0][0];
-  const isNew = adm.sel === 'new', idx = D.routes.findIndex(r => r.id === d.id);
-  if (isNew) D.routes.push(d); else D.routes[idx] = { ...D.routes[idx], ...d };
-  const stored = saveRoutes();
-  adm.sel = d.id; adm.draft = structuredClone(byId(d.id));
-  routesChanged();
-  toast(isNew ? `Route ${d.id} ${d.name} added.` : `Route ${d.id} saved.` + (stored ? '' : ' (Could not save in this browser.)'));
+  const isNew = adm.sel === 'new';
+  const next = isNew ? [...D.routes, d] : D.routes.map(r => r.id === d.id ? { ...r, ...d } : r);
+  commitRoutes(next, () => {
+    adm.sel = d.id; adm.draft = structuredClone(byId(d.id));
+    toast(isNew ? `Route ${d.id} ${d.name} added.` : `Route ${d.id} saved.`);
+  });
 });
 
 /* ============ start ============ */
 renderLanding();
 show('landing');
+loadShared();
 }
