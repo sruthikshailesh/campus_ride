@@ -68,7 +68,8 @@ module.exports = async (req, res) => {
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
       console.error('Gemini error', r.status, data?.error?.message);
-      return res.status(502).json({ error: 'The AI service returned an error' });
+      // Pass Google's error status/message through (never contains the key) so setup problems are easy to spot.
+      return res.status(502).json({ error: 'The AI service returned an error', upstream: r.status, detail: data?.error?.status, message: String(data?.error?.message || '').slice(0, 300) });
     }
     const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
     if (!text) return res.status(502).json({ error: 'The AI service returned no answer' });
