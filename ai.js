@@ -1,16 +1,21 @@
 /* CampusRide AI responder.
    The UI only calls CampusAI.ask(message, context) and awaits a string (light markdown: **bold**, line breaks).
-   Swap providers with CampusAI.configure({ provider: 'gemini', ... }) once a backend is ready.
 
-   context = { routes, live, reports, campus, userRoute, now }  (built in app.js -> chatContext()) */
+   Providers:
+   - 'auto'   (default) use Gemini through /api/chat when the site is deployed with the serverless function,
+              and fall back to the built-in mock when that endpoint is missing (local file, static preview).
+   - 'gemini' always use /api/chat.
+   - 'mock'   offline answers from the route data, no API key needed.
+
+   context = { routes, live, reports, campus, userRoute, now, history }  (built in app.js -> chatContext()) */
 window.CampusAI = (() => {
   const config = {
-    provider: 'mock',
-    // For Gemini: call your own backend proxy so the API key never ships to the browser.
-    endpoint: '/api/chat',          // your server route that forwards to Gemini
-    model: 'gemini-flash-latest',   // set to the current Gemini model name on your backend
+    provider: 'auto',
+    endpoint: '/api/chat',          // Vercel function in api/chat.js (holds the Gemini key server-side)
+    timeoutMs: 20000,
     minDelay: 650, maxDelay: 1400   // mock typing time
   };
+  let geminiDown = false;           // set once /api/chat proves unavailable, so we stop retrying it
 
   /* ---------- shared helpers ---------- */
   const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
@@ -106,29 +111,64 @@ window.CampusAI = (() => {
     return `I can help with bus stops, timings and delays for our 6 routes (Vadavalli, Kavundampalayam, Idaiyarpalayam, Tiruppur, Ukkadam, Gandhipuram). Try:\n• "Which bus stops at Sundarapuram?"\n• "Is route 04 late?"\n• "Last bus to Ukkadam?"`;
   }
 
-  /* ---------- Gemini provider (stub, wire to your backend) ---------- */
-  async function geminiReply(message, ctx) {
-    const system = `You are Campus Bus AI for a college in Coimbatore. Answer briefly using only this live data: ` +
-      JSON.stringify({ routes: ctx.routes, live: ctx.live, reports: ctx.reports, now: ctx.now.toString() });
-    const res = await fetch(config.endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: config.model, system, message })
-    });
-    if (!res.ok) throw new Error('AI service unavailable');
-    const data = await res.json();
-    return data.text; // have the backend return { text }
+  /* ---------- Gemini provider (via api/chat.js) ---------- */
+  // Send a compact snapshot of the live data so the model answers from the same numbers the UI shows.
+  function snapshot(ctx) {
+    const pad = n => String(n).padStart(2, '0');
+    const now = ctx.now;
+    return {
+      campus: ctx.campus,
+      now: `${now.toDateString()} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+      studentUsualRoute: ctx.userRoute || null,
+      routes: ctx.routes.map(r => {
+        const l = ctx.live[r.id];
+        return {
+          id: r.id, name: r.name, origin: r.origin, bus: r.bus, driver: r.driver,
+          morningDeparture: fmt(toMin(r.morning)), eveningDeparturesFromCampus: r.evening.map(t => fmt(toMin(t))),
+          stops: r.stops.map(([n, off]) => ({ stop: n, minutesFromStart: off, scheduledMorning: fmt(toMin(r.morning) + off) })),
+          live: { status: l.status, departed: !!l.departed, delayMinutes: l.delay || 0, busNear: r.stops[l.pos]?.[0], reason: l.reason || null }
+        };
+      }),
+      recentReports: ctx.reports.slice(0, 8).map(x => x.kind === 'status'
+        ? { route: x.route, staffUpdate: x.text, minutesAgo: Math.round((Date.now() - x.at) / 60000) }
+        : { route: x.route, delayMinutes: x.delay, reason: x.reason, near: x.near || null, minutesAgo: Math.round((Date.now() - x.at) / 60000), resolved: !!x.cleared })
+    };
   }
 
-  const providers = { mock: mockReply, gemini: geminiReply };
+  async function geminiReply(message, ctx) {
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), config.timeoutMs);
+    try {
+      const res = await fetch(config.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, history: (ctx.history || []).slice(-10), context: snapshot(ctx) }),
+        signal: ctrl.signal
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.text) { const e = new Error(data.error || `HTTP ${res.status}`); e.status = res.status; throw e; }
+      return data.text;
+    } finally { clearTimeout(t); }
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const mockTyping = () => sleep(config.minDelay + Math.random() * (config.maxDelay - config.minDelay));
+  const canTryServer = () => /^https?:$/.test(location.protocol) && !geminiDown;
 
   async function ask(message, ctx) {
-    if (config.provider === 'mock') {
-      await new Promise(r => setTimeout(r, config.minDelay + Math.random() * (config.maxDelay - config.minDelay)));
+    const mode = config.provider;
+    if (mode === 'mock' || (mode === 'auto' && !canTryServer())) { await mockTyping(); return mockReply(message, ctx); }
+    try { return await geminiReply(message, ctx); }
+    catch (e) {
+      // No function deployed here (static host / preview): quietly switch to offline answers for the session.
+      if (mode === 'auto' && (e.status === 404 || e.status === 405 || e.status === undefined && e.name !== 'AbortError')) { geminiDown = true; return mockReply(message, ctx); }
+      if (e.status === 429) return `You're asking a lot quickly! Please wait a minute and try again.`;
+      return mode === 'auto'
+        ? mockReply(message, ctx) + `\n\n(Offline answer: the AI service is busy right now.)`
+        : `Sorry, I couldn't reach the assistant just now. Please try again.`;
     }
-    try { return await providers[config.provider](message, ctx); }
-    catch (e) { return `Sorry, I couldn't reach the assistant just now. Please try again.`; }
   }
 
-  return { ask, configure: o => Object.assign(config, o), helpers: { toMin, fmt } };
+  const status = () => (config.provider === 'mock' || (config.provider === 'auto' && !canTryServer())) ? 'offline' : 'gemini';
+
+  return { ask, status, configure: o => Object.assign(config, o), helpers: { toMin, fmt } };
 })();

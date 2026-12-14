@@ -388,7 +388,7 @@ $('#sideNav').addEventListener('click', e => {
 const closeSide = () => { $('#side').classList.remove('open'); $('#scrim').classList.remove('open'); };
 $('#menuBtn').addEventListener('click', () => { $('#side').classList.add('open'); $('#scrim').classList.add('open'); });
 $('#scrim').addEventListener('click', closeSide);
-$('#signOut').addEventListener('click', () => { closeChat(); state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
+$('#signOut').addEventListener('click', () => { closeChat(); state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; chatHistory.length = 0; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
 
 /* ----- global search ----- */
 let hits = [], act = 0;
@@ -495,10 +495,17 @@ function toast(msg) { $('#toastText').textContent = msg; $('#toast').classList.a
 
 /* ============ AI chat ============ */
 const starters = ['Which bus stops at Selvapuram?', 'Any delays right now?', 'Last evening bus timing?'];
-const chatContext = () => ({ routes: D.routes, live: state.live, reports: state.reports, campus: D.CAMPUS, userRoute: state.user.route, now: new Date() });
+const chatHistory = [];
+const chatContext = () => ({ routes: D.routes, live: state.live, reports: state.reports, campus: D.CAMPUS, userRoute: state.user.route, now: new Date(), history: chatHistory.slice(-10) });
 const wide = () => matchMedia('(min-width:1500px)').matches;
+function aiLabel() {
+  const live = AI.status() === 'gemini';
+  $('#aiMode').textContent = live ? 'Powered by Gemini · knows all 6 routes' : 'Offline mode · knows all 6 routes';
+  $('#aiDisc').textContent = live ? 'AI answers can be wrong. Confirm with the transport office.' : 'Offline answers from the sample route data.';
+}
 function openChat() {
   state.chatOpen = true;
+  aiLabel();
   $('#chat').classList.add('open'); $('#fab').classList.add('hide');
   $('#shell').classList.toggle('docked', wide());
   if (!state.greeted) {
@@ -530,6 +537,8 @@ async function send(text) {
   t.className = 'm bot typing'; t.setAttribute('aria-label', 'Assistant is typing'); t.innerHTML = '<span></span><span></span><span></span>';
   $('#msgs').append(t); $('#msgs').scrollTop = 1e6;
   const reply = await AI.ask(text, chatContext());
+  chatHistory.push({ role: 'user', text }, { role: 'model', text: reply });
+  aiLabel();
   t.remove(); addMsg('bot', reply);
   busy = false; $('#chatForm button').disabled = false;
   $('#chips').innerHTML = starters.filter(s => s !== text).slice(0, 3).map(s => `<button type="button">${esc(s)}</button>`).join('');

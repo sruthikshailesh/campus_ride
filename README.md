@@ -18,15 +18,25 @@ Landing → Sign In (or Guest/Demo) → animated bus loader (~2.8 s) → Dashboa
 - Students and guests can view routes and report delays.
 - Only transport staff can mark a bus departed, undo it, set the stop the bus is at, or clear a delay. Demo staff IDs: `TRANSPORT01`, `DRIVER04` (any 4+ character password), or the "Sign in as Transport Staff (Demo)" button. Staff accounts are listed in `data.js` (`staff`). In production, enforce this on the server.
 
-## Plugging in Gemini
-The UI only calls `CampusAI.ask(message, context)` and expects a string back (`**bold**` and line breaks are rendered).
+## AI assistant (Gemini)
+The chat calls `CampusAI.ask()` in `ai.js`. In the default `auto` mode it sends the question, the last 10 chat
+messages and a snapshot of the live route data to `POST /api/chat`. `api/chat.js` is a Vercel serverless
+function that adds the system prompt and calls the Gemini API with a server-side key. If `/api/chat` isn't
+available (opening `index.html` directly, or a static host), the app quietly falls back to the built-in offline
+answers, and the chat header shows "Offline mode".
 
-1. Add a backend route (for example `POST /api/chat`) that takes `{ model, system, message }`, calls the Gemini API with your server-side key, and returns `{ text }`. Never put the API key in the browser.
-2. In the browser, call:
-   ```js
-   CampusAI.configure({ provider: 'gemini', endpoint: '/api/chat', model: '<current Gemini model>' });
-   ```
-`geminiReply()` in `ai.js` already builds a system prompt containing the live route data, reports and current time.
+### Deploy on Vercel
+1. Get a free API key at [Google AI Studio](https://aistudio.google.com/apikey). Never commit it.
+2. On [vercel.com](https://vercel.com), choose **Add New → Project**, import this GitHub repo, keep the
+   framework preset as **Other** with no build command, and deploy.
+3. In **Project → Settings → Environment Variables**, add `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`,
+   default `gemini-3.8-flash`). Redeploy.
+4. Open the site, sign in, open **Ask Campus Bus AI**. The header should say "Powered by Gemini".
+
+Run locally with the function: `npm i -g vercel`, copy `.env.example` to `.env.local` with your key, then `vercel dev`.
+
+The function limits each visitor to 20 questions a minute per server instance, caps message sizes, and tells
+the model to answer only from the route data and only about campus transport.
 
 ## Replacing mock data
 Swap `window.CR_DATA` in `data.js` for a fetch from your API with the same shape: `routes[]`, `live{routeId: {status, delay, pos, reason, near}}`, `reports[]`.

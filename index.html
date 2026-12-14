@@ -308,13 +308,13 @@
     <aside class="chat" id="chat" aria-label="Campus Bus AI">
       <div class="chat-h">
         <div class="ai"><svg class="i"><use href="#i-spark"/></svg></div>
-        <div><h2>Campus Bus AI</h2><small>Online · knows all 6 routes</small></div>
+        <div><h2>Campus Bus AI</h2><small id="aiMode">Online · knows all 6 routes</small></div>
         <button class="x" id="chatX" aria-label="Close assistant"><svg class="i"><use href="#i-x"/></svg></button>
       </div>
       <div class="msgs" id="msgs"></div>
       <div class="chips" id="chips"></div>
       <form id="chatForm"><input id="chatIn" placeholder="Ask about a stop, route or delay" autocomplete="off" aria-label="Message"><button aria-label="Send"><svg class="i"><use href="#i-send"/></svg></button></form>
-      <p class="disc">Demo responses based on sample route data.</p>
+      <p class="disc" id="aiDisc">Offline answers from the sample route data.</p>
     </aside>
   </div>
   <button class="fab" id="fab"><svg class="i"><use href="#i-spark"/></svg>Ask Campus Bus AI</button>
