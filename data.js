@@ -2,54 +2,53 @@
    All timings are sample data. Morning runs go origin -> campus,
    evening runs go campus -> origin (stops reversed, same travel offsets). */
 window.CR_DATA = (() => {
-  const CAMPUS = 'Campus Main Gate';
+  const CAMPUS = 'Rathinam Technical Campus';
 
-  // [stop name, minutes after morning departure]
+  // [stop name, minutes after morning departure]. Every route ends at Rathinam Techzone,
+  // Pollachi Main Road, Eachanari. Stop order and timings are sample data.
   const routes = [
     {
       id: '01', name: 'Vadavalli', origin: 'Vadavalli Bus Stand', bus: 'TN 38 N 4521',
-      driver: 'K. Murugan', seats: 52, morning: '07:00', evening: ['16:40', '17:40'],
-      stops: [['Vadavalli Bus Stand', 0], ['Navavoor Pirivu', 4], ['Marudhamalai Road Jn', 8], ['P.N. Pudur', 12],
-              ['Agricultural University', 17], ['Lawley Road', 21], ['Cowley Brown Road', 25], ['R.S. Puram (DB Road)', 29],
-              ['Gandhi Park', 34], ['Cross Cut Road', 41], ['Anna Silai', 46], ['Lakshmi Mills', 51],
-              ['Nava India', 56], ['Peelamedu', 62], ['Hope College', 67], [CAMPUS, 74]]
+      driver: 'K. Murugan', seats: 52, morning: '07:00', evening: ['16:30', '17:30'],
+      stops: [['Vadavalli Bus Stand', 0], ['Navavoor Pirivu', 4], ['P.N. Pudur', 9], ['Lawley Road', 15],
+              ['Cowley Brown Road', 19], ['R.S. Puram (DB Road)', 23], ['Sokkampudur', 29], ['Selvapuram', 34],
+              ['Ukkadam', 41], ['Athupalam', 45], ['Kurichi', 50], ['Sundarapuram', 55],
+              ['Eachanari Temple', 62], [CAMPUS, 66]]
     },
     {
       id: '02', name: 'Kavundampalayam', origin: 'Kavundampalayam', bus: 'TN 38 P 1187',
-      driver: 'S. Ramesh', seats: 48, morning: '07:10', evening: ['16:40', '17:40'],
-      stops: [['Kavundampalayam', 0], ['Housing Unit', 3], ['GN Mills', 6], ['Kovil Medu', 10],
-              ['Saibaba Colony', 14], ['Sivananda Colony', 18], ['Tatabad', 22], ['100 Feet Road', 26],
-              ['Ram Nagar', 30], ['Anna Silai', 34], ['Lakshmi Mills', 39], ['Nava India', 44],
-              ['Fun Mall', 48], ['Hope College', 54], [CAMPUS, 61]]
+      driver: 'S. Ramesh', seats: 48, morning: '06:55', evening: ['16:30', '17:30'],
+      stops: [['Kavundampalayam', 0], ['GN Mills', 5], ['Saibaba Colony', 12], ['Tatabad', 17],
+              ['100 Feet Road', 21], ['Gandhipuram', 26], ['Town Hall', 34], ['Ukkadam', 39],
+              ['Athupalam', 43], ['Kurichi', 48], ['Sundarapuram', 53], ['Eachanari Temple', 60], [CAMPUS, 64]]
     },
     {
       id: '03', name: 'Idaiyarpalayam', origin: 'Idaiyarpalayam', bus: 'TN 37 Q 6602',
-      driver: 'P. Senthil', seats: 52, morning: '07:00', evening: ['16:40', '17:40'],
+      driver: 'P. Senthil', seats: 52, morning: '07:05', evening: ['16:30', '17:30'],
       stops: [['Idaiyarpalayam', 0], ['TVS Nagar', 4], ['Thadagam Road Jn', 9], ['Velandipalayam', 13],
-              ['Kuppakonampudur', 17], ['R.S. Puram (DB Road)', 23], ['Head Post Office', 28], ['Race Course', 33],
-              ['Lakshmi Mills', 41], ['Nava India', 46], ['Peelamedu', 52], ['Hope College', 57], [CAMPUS, 64]]
+              ['Kuppakonampudur', 17], ['R.S. Puram (DB Road)', 22], ['Sokkampudur', 28], ['Selvapuram', 33],
+              ['Athupalam', 40], ['Kurichi', 45], ['Sundarapuram', 50], ['Eachanari Temple', 57], [CAMPUS, 61]]
     },
     {
       id: '04', name: 'Tiruppur', origin: 'Tiruppur Old Bus Stand', bus: 'TN 39 R 2290',
-      driver: 'M. Kannan', seats: 56, morning: '06:30', evening: ['16:35', '17:30'],
+      driver: 'M. Kannan', seats: 56, morning: '06:15', evening: ['16:30', '17:20'],
       aliases: ['thirupur', 'tirupur', 'tiruppur'],
-      stops: [['Tiruppur Old Bus Stand', 0], ['Kumar Nagar', 6], ['Tiruppur New Bus Stand', 12], ['Avinashi', 30],
-              ['Kaniyur', 38], ['Karumathampatti', 46], ['Muthugoundenpudur', 54], ['Neelambur', 60],
-              ['L&T Bypass Jn', 64], ['Chinniampalayam', 70], [CAMPUS, 80]]
+      stops: [['Tiruppur Old Bus Stand', 0], ['Veerapandi Pirivu', 8], ['Palladam Bus Stand', 28], ['Kamanaickenpalayam', 45],
+              ['Sultanpet Pirivu', 55], ['Chettipalayam', 70], ['Malumichampatti', 80], [CAMPUS, 88]]
     },
     {
       id: '05', name: 'Ukkadam', origin: 'Ukkadam Bus Stand', bus: 'TN 37 M 9014',
-      driver: 'R. Prakash', seats: 48, morning: '07:10', evening: ['16:40', '17:40'],
-      stops: [['Ukkadam Bus Stand', 0], ['Town Hall', 5], ['Railway Station', 10], ['Government Hospital', 13],
-              ['Sungam', 18], ['Ramanathapuram', 23], ['Puliakulam', 28], ['Uppilipalayam', 34],
-              ['PSG Tech', 40], ['Peelamedu', 44], ['Hope College', 49], [CAMPUS, 56]]
+      driver: 'R. Prakash', seats: 48, morning: '07:30', evening: ['16:30', '17:30'],
+      stops: [['Ukkadam Bus Stand', 0], ['Athupalam', 4], ['Kurichi Pirivu', 8], ['Kurichi', 11],
+              ['Kurichi Housing Unit', 14], ['Sundarapuram', 18], ['Madukkarai Road Jn', 22],
+              ['Eachanari Temple', 27], [CAMPUS, 31]]
     },
     {
       id: '06', name: 'Gandhipuram', origin: 'Gandhipuram Central Bus Stand', bus: 'TN 38 L 3375',
-      driver: 'A. Vignesh', seats: 52, morning: '07:30', evening: ['16:45', '17:45'],
-      stops: [['Gandhipuram Central Bus Stand', 0], ['Gandhipuram Town Bus Stand', 3], ['Anna Silai', 7], ['Lakshmi Mills', 11],
-              ['Pappanaickenpalayam', 14], ['Nava India', 17], ['Fun Mall', 21], ['PSG Tech', 25],
-              ['Peelamedu', 28], ['Hope College', 33], [CAMPUS, 40]]
+      driver: 'A. Vignesh', seats: 52, morning: '07:10', evening: ['16:35', '17:35'],
+      stops: [['Gandhipuram Central Bus Stand', 0], ['Gandhipuram Town Bus Stand', 3], ['Ram Nagar', 7], ['Railway Station', 13],
+              ['Town Hall', 18], ['Ukkadam', 23], ['Athupalam', 27], ['Kurichi', 32], ['Sundarapuram', 37],
+              ['Eachanari Temple', 44], [CAMPUS, 48]]
     }
   ];
 
@@ -58,15 +57,15 @@ window.CR_DATA = (() => {
     '01': { departed: true, delay: 0, pos: 6 },
     '02': { departed: false, delay: 0, pos: 0 },
     '03': { departed: true, delay: 0, pos: 5 },
-    '04': { departed: true, delay: 12, pos: 5, reason: 'Traffic', near: 'Karumathampatti' },
-    '05': { departed: true, delay: 5, pos: 4, reason: 'Rain', near: 'Sungam' },
+    '04': { departed: true, delay: 12, pos: 3, reason: 'Traffic', near: 'Kamanaickenpalayam' },
+    '05': { departed: true, delay: 5, pos: 2, reason: 'Rain', near: 'Kurichi Pirivu' },
     '06': { departed: false, delay: 0, pos: 0 }
   };
 
   // Seed crowd-sourced reports (minutesAgo is converted to a timestamp at load)
   const reports = [
-    { route: '04', delay: 12, reason: 'Traffic', near: 'Karumathampatti', minutesAgo: 5, by: 'Student, 3rd yr ECE' },
-    { route: '05', delay: 5, reason: 'Rain', near: 'Sungam', minutesAgo: 18, by: 'Student, 2nd yr CSE' },
+    { route: '04', delay: 12, reason: 'Traffic', near: 'Kamanaickenpalayam', minutesAgo: 5, by: 'Student, 3rd yr ECE' },
+    { route: '05', delay: 5, reason: 'Rain', near: 'Kurichi Pirivu', minutesAgo: 18, by: 'Student, 2nd yr CSE' },
     { route: '01', delay: 5, reason: 'Traffic', near: 'Lawley Road', minutesAgo: 140, by: 'Student, 1st yr MECH', cleared: true }
   ];
 

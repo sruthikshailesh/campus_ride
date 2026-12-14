@@ -87,10 +87,11 @@ function renderLanding() {
     <div class="rp">
       <div class="rp-top"><span class="badge">${r.id}</span>${pill(r.id)}</div>
       <div class="mline">${(() => { const l = state.live[r.id], n = r.stops.length; return `<b style="width:${(l.pos / (n - 1) * 100).toFixed(1)}%"></b>` + r.stops.map((_, i) => `<i class="${i < l.pos ? 'p' : i === l.pos ? 'h' : ''}"></i>`).join(''); })()}</div>
-      <div><h4>${esc(r.origin)} → Campus</h4><small>via ${esc(via(r).slice(0, 3).join(', '))}</small></div>
+      <div><h4>${esc(r.origin)} → Rathinam</h4><small>via ${esc(via(r).slice(0, 3).join(', '))}</small></div>
       <div class="times"><div>Morning<b>${fmt(toMin(r.morning))}</b></div><div>Evening<b>${r.evening.map(t => fmt(toMin(t))).join(' · ')}</b></div></div>
     </div>`).join('');
   $('.hero .meta div:nth-child(2) strong').textContent = uniqStops;
+  $('#legend').innerHTML = D.routes.map(r => `<li><i style="background:${MAP.colors[r.id]}"></i><b>${r.id}</b> ${esc(r.name)}<span>${pill(r.id)}</span></li>`).join('');
 }
 addEventListener('scroll', () => $('#nav').classList.toggle('scrolled', scrollY > 8), { passive: true });
 
@@ -126,7 +127,55 @@ addEventListener('scroll', () => $('#nav').classList.toggle('scrolled', scrollY 
   }, { passive: true });
   sheet.addEventListener('click', e => { if (e.target.closest('[data-scroll],[data-go]')) setUp(false); });
 }
-if (reduce) $('#authMap')?.pauseAnimations();
+
+/* ============ live route map (sign-in + landing) ============ */
+const MAP = {
+  campus: [330, 455],
+  colors: { '01': '#1F5FD1', '02': '#14213D', '03': '#5B86E5', '04': '#A8742F', '05': '#2E7D5B', '06': '#6C7A96' },
+  // waypoints in a 600x520 schematic of Coimbatore; every route ends at Rathinam (Eachanari)
+  pts: {
+    '01': [[70, 170], [140, 190], [210, 215], [255, 285], [300, 300], [305, 355], [315, 395], [330, 455]],
+    '02': [[205, 60], [250, 120], [330, 175], [300, 255], [300, 300], [305, 355], [315, 395], [330, 455]],
+    '03': [[120, 85], [175, 150], [215, 222], [258, 292], [300, 300], [305, 355], [315, 395], [330, 455]],
+    '04': [[560, 190], [500, 300], [450, 360], [400, 420], [370, 470], [330, 455]],
+    '05': [[300, 300], [305, 355], [315, 395], [330, 455]],
+    '06': [[345, 165], [330, 230], [305, 262], [300, 300], [305, 355], [315, 395], [330, 455]]
+  },
+  off: { '01': -7.5, '02': -4.5, '03': -1.5, '05': 1.5, '06': 4.5, '04': 0 }
+};
+function smooth(p) {
+  let d = `M${p[0][0]} ${p[0][1]}`;
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i - 1] || p[i], b = p[i], c = p[i + 1], e = p[i + 2] || c;
+    const c1 = [b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6], c2 = [c[0] - (e[0] - b[0]) / 6, c[1] - (e[1] - b[1]) / 6];
+    d += ` C${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${c[0]} ${c[1]}`;
+  }
+  return d;
+}
+function routeMap(id, { labels = true } = {}) {
+  const [cx, cy] = MAP.campus;
+  const lines = D.routes.map((r, k) => {
+    const o = MAP.off[r.id], p = MAP.pts[r.id].map(([x, y], i, arr) => i === arr.length - 1 ? [x, y] : [x + o, y + o * .4]);
+    const d = smooth(p), c = MAP.colors[r.id], dur = (r.stops.at(-1)[1] / 6).toFixed(1);
+    return { r, d, c, dur, k, o: p[0] };
+  });
+  return `<svg class="rmap" viewBox="0 20 600 510" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <g class="grid">${Array.from({ length: 13 }, (_, i) => `<path d="M${i * 50} 0V520"/>`).join('')}${Array.from({ length: 11 }, (_, i) => `<path d="M0 ${i * 50}H600"/>`).join('')}</g>
+    <path class="river" d="M-10 330 C 120 320 200 350 260 330 S 420 300 620 320"/>
+    ${lines.map(l => `<path class="under" d="${l.d}"/>`).join('')}
+    ${lines.map(l => `<path id="${id}-r${l.r.id}" class="line" pathLength="1" style="--c:${l.c};--d:${(l.k * .18).toFixed(2)}s" d="${l.d}"/>`).join('')}
+    ${lines.map(l => `<g class="org"><circle cx="${l.o[0]}" cy="${l.o[1]}" r="6" fill="var(--card)" stroke="${l.c}" stroke-width="3"/>${labels ? `<text x="${l.o[0] + (['04', '03'].includes(l.r.id) ? -10 : 10)}" y="${l.o[1] - 10}" text-anchor="${['04', '03'].includes(l.r.id) ? 'end' : 'start'}">${esc(l.r.name)}</text>` : ''}</g>`).join('')}
+    ${lines.map(l => `<g class="mk" style="--c:${l.c}"><circle r="11" class="halo"/><circle r="5.5" class="dot"/><animateMotion dur="${l.dur}s" begin="${(1.6 + l.k * .25).toFixed(2)}s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".4 0 .6 1"><mpath href="#${id}-r${l.r.id}"/></animateMotion></g>`).join('')}
+    <g class="campus" transform="translate(${cx} ${cy})">
+      <circle r="26" class="pulse"/><circle r="15" fill="#14213D"/><path d="M-6 3V-3L0-7L6-3V3Z" fill="#fff"/>
+      <text y="44" text-anchor="middle" class="cl">Rathinam Technical Campus</text>
+      <text y="60" text-anchor="middle" class="cs">Eachanari, Pollachi Main Road</text>
+    </g>
+  </svg>`;
+}
+$$('[data-map]').forEach(el => el.innerHTML = routeMap(el.dataset.map, { labels: el.dataset.map !== 'mini' }));
+if (reduce) $$('.rmap').forEach(s => s.pauseAnimations());
+
 
 
 /* ============ sign in ============ */
@@ -250,7 +299,7 @@ function card(r, list) {
   return `<article class="rc${open ? ' open' : ''}${r.id === state.user.route ? ' mine' : ''}" data-id="${r.id}">
     <button class="rc-b" aria-expanded="${open}">
       <span class="badge">${r.id}</span>
-      <div><h3>${esc(r.origin)} ${icon('right')} Campus</h3>
+      <div><h3>${esc(r.origin)} ${icon('right')} Rathinam</h3>
         <p class="via">via ${esc(via(r).join(' · '))}</p>
         <div class="tm"><span>Morning<b>${fmt(toMin(r.morning))}</b></span><span>Evening<b>${r.evening.map(t => fmt(toMin(t))).join(', ')}</b></span></div>
         <div class="now ${l.status}"><span class="track"><span style="width:${(l.pos / (r.stops.length - 1) * 100).toFixed(0)}%"></span></span>${l.departed ? `Near ${esc(r.stops[l.pos][0])}` : `Waiting at ${esc(r.origin)}`}</div></div>
@@ -281,7 +330,7 @@ function renderLists() {
   ['ontime', 'delayed'].forEach(s => counts[s] = D.routes.filter(r => matches(r, state.q) && (s === 'delayed') === (state.live[r.id].status === 'delayed')).length);
   $$('[data-tabs]').forEach(t => t.innerHTML = [['all', 'All'], ['ontime', 'On Time'], ['delayed', 'Delayed']]
     .map(([k, n]) => `<button data-f="${k}" class="${state.filter === k ? 'on' : ''}">${n}<span>${counts[k]}</span></button>`).join(''));
-  const empty = `<div class="empty">No routes match "${esc(state.q)}"${state.filter !== 'all' ? ' in this filter' : ''}. Try a stop like Peelamedu or a route number.</div>`;
+  const empty = `<div class="empty">No routes match "${esc(state.q)}"${state.filter !== 'all' ? ' in this filter' : ''}. Try a stop like Kurichi or a route number.</div>`;
   ['listOverview', 'listAll'].forEach(id => $('#' + id).innerHTML = list.length ? list.map(r => card(r, id)).join('') : empty);
   $$('[data-q]').forEach(i => { if (i !== document.activeElement) i.value = state.q; });
 }
@@ -445,7 +494,7 @@ let tt;
 function toast(msg) { $('#toastText').textContent = msg; $('#toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('on'), 3600); }
 
 /* ============ AI chat ============ */
-const starters = ['Which bus stops at Hope College?', 'Any delays right now?', 'Last evening bus timing?'];
+const starters = ['Which bus stops at Selvapuram?', 'Any delays right now?', 'Last evening bus timing?'];
 const chatContext = () => ({ routes: D.routes, live: state.live, reports: state.reports, campus: D.CAMPUS, userRoute: state.user.route, now: new Date() });
 const wide = () => matchMedia('(min-width:1500px)').matches;
 function openChat() {
