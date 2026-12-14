@@ -65,11 +65,22 @@ module.exports = async (req, res) => {
     contents,
     generationConfig: { temperature: 0.3, maxOutputTokens: 500 }
   });
-  const call = model => fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-    body: payload
-  });
+  // Each attempt is capped so a slow, overloaded model can't stall the whole answer.
+  const deadline = Date.now() + 22_000;
+  const call = async model => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), Math.max(1000, Math.min(9000, deadline - Date.now())));
+    try {
+      return await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST', signal: ctl.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+        body: payload
+      });
+    } catch (e) {
+      // Treat a timed-out attempt like a busy model so the next one is tried.
+      return { ok: false, status: 504, json: async () => ({ error: { status: 'TIMEOUT', message: 'No reply in time' } }) };
+    } finally { clearTimeout(t); }
+  };
 
   try {
     // Main model gets one quick retry; then each fallback model gets one try.
@@ -77,11 +88,13 @@ module.exports = async (req, res) => {
     let r, data, used;
     for (let i = 0; i < plan.length; i++) {
       used = plan[i];
-      if (i === 1) await sleep(700);
+      if (i > 0 && Date.now() > deadline - 2000) break;
+      if (i === 1) await sleep(500);
       r = await call(used);
       data = await r.json().catch(() => ({}));
       if (r.ok || !BUSY.has(r.status)) break;
       console.warn('Gemini busy', used, r.status);
+      if (i === 0 && r.status === 504) i++; // timed out: skip the retry and go straight to a fallback model
     }
     if (!r.ok) {
       console.error('Gemini error', used, r.status, data?.error?.message);

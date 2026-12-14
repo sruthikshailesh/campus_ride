@@ -12,7 +12,7 @@ window.CampusAI = (() => {
   const config = {
     provider: 'auto',
     endpoint: '/api/chat',          // Vercel function in api/chat.js (holds the Gemini key server-side)
-    timeoutMs: 20000,
+    timeoutMs: 28000,
     minDelay: 650, maxDelay: 1400   // mock typing time
   };
   let geminiDown = false;           // set once /api/chat proves unavailable, so we stop retrying it
