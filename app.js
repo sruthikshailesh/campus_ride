@@ -22,9 +22,9 @@ ensureLive();
 
 // Shared routes for every student: /api/routes on Vercel (Upstash Redis). Off when no database is connected.
 const shared = { on: false, key: '' };
-async function adminCall(body, key = shared.key) {
+async function adminCall(body, key = shared.key, url = '/api/routes') {
   let r;
-  try { r = await fetch('/api/routes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-key': key }, body: JSON.stringify(body) }); }
+  try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-key': key }, body: JSON.stringify(body) }); }
   catch { throw new Error('Could not reach the server. Check your connection and try again.'); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `Save failed (HTTP ${r.status}).`);
@@ -38,6 +38,7 @@ async function loadShared() {
     const data = await r.json();
     if (!data.shared) return;
     shared.on = true;
+    loadSharedAnn();
     const list = Array.isArray(data.routes) && data.routes.length ? data.routes : structuredClone(DEFAULT_ROUTES);
     if (JSON.stringify(list) === JSON.stringify(D.routes)) return;
     D.routes.splice(0, D.routes.length, ...list);
@@ -52,7 +53,8 @@ const state = {
   reports: D.reports.map(r => ({ ...r, at: Date.now() - r.minutesAgo * 60000 })),
   user: { name: 'Student', route: '', guest: true, staff: false, role: '' },
   filter: 'all', q: '', open: {}, run: {},
-  alertHidden: false, chatOpen: false, greeted: false
+  alertHidden: false, chatOpen: false, greeted: false,
+  ann: [], annView: 'mine'
 };
 
 const reasons = [['Traffic', 'car'], ['Breakdown', 'wrench'], ['Rain', 'rain'], ['Route Change', 'split']];
@@ -318,6 +320,7 @@ function enterApp() {
   $('#roleTag').hidden = !u.staff;
   $('#roleTag').textContent = u.admin ? 'Admin' : 'Transport staff';
   $('#navAdmin').hidden = !u.admin;
+  state.annView = u.route && !u.admin ? 'mine' : 'all'; annDraft = null;
   if (mine) state.open.listOverview = mine.id;
   loadShared();
   panel('overview');
@@ -328,6 +331,7 @@ function renderAll() {
   renderStats(); renderLists(); renderTable(); renderFeeds(); renderAlert(); renderLanding();
   $('#allRoutesSub').textContent = `${countWord(D.routes.length)} route${D.routes.length === 1 ? '' : 's'} serving the campus, morning and evening.`;
   if (isAdmin()) renderAdmin();
+  renderNews();
   $('#navDelays').textContent = D.routes.filter(r => state.live[r.id].status === 'delayed').length;
 }
 
@@ -383,6 +387,7 @@ function card(r, list) {
       <div class="bar"><div class="tabs" role="tablist">${runs.map(([k, n]) => `<button data-run="${k}" class="${run === k ? 'on' : ''}">${n}</button>`).join('')}</div>
         <div class="meta"><span>${esc(r.bus)}</span><span>Driver ${esc(r.driver)}</span><span>${r.seats} seats</span></div></div>
       ${l.status === 'delayed' && run === 'm' ? `<p class="note"><b>${l.delay} min delay</b>${l.reason ? ` · ${esc(l.reason)}` : ''}${l.near ? ` near ${esc(l.near)}` : ''}. Later stop times are adjusted.</p>` : ''}
+      ${activeAnn().filter(a => a.routes.includes(r.id)).map(a => `<p class="rc-ann ${a.level}">${icon('mega')}<span>${a.title ? `<b>${esc(a.title)}</b> ` : ''}${esc(a.text)}</span></p>`).join('')}
       <ul class="tl">${timeline(r, run)}</ul>
       ${isStaff() ? `<div class="staff">
         <p><b>${icon('lock')}Staff controls</b><span>Only transport staff can update departure status.</span></p>
@@ -462,7 +467,7 @@ $('#sideNav').addEventListener('click', e => {
 const closeSide = () => { $('#side').classList.remove('open'); $('#scrim').classList.remove('open'); };
 $('#menuBtn').addEventListener('click', () => { $('#side').classList.add('open'); $('#scrim').classList.add('open'); });
 $('#scrim').addEventListener('click', closeSide);
-$('#signOut').addEventListener('click', () => { closeChat(); adm.draft = null; adm.armed = ''; shared.key = ''; state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; chatHistory.length = 0; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
+$('#signOut').addEventListener('click', () => { closeChat(); adm.draft = null; adm.armed = ''; shared.key = ''; annDraft = null; annArmed = ''; state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; chatHistory.length = 0; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
 
 /* ----- global search ----- */
 let hits = [], act = 0;
@@ -570,7 +575,7 @@ function toast(msg) { $('#toastText').textContent = msg; $('#toast').classList.a
 /* ============ AI chat ============ */
 const starters = ['Which bus stops at Selvapuram?', 'Any delays right now?', 'Last evening bus timing?'];
 const chatHistory = [];
-const chatContext = () => ({ routes: D.routes, live: state.live, reports: state.reports, campus: D.CAMPUS, userRoute: state.user.route, now: new Date(), history: chatHistory.slice(-10) });
+const chatContext = () => ({ routes: D.routes, live: state.live, reports: state.reports, announcements: activeAnn(), campus: D.CAMPUS, userRoute: state.user.route, now: new Date(), history: chatHistory.slice(-10) });
 const wide = () => matchMedia('(min-width:1500px)').matches;
 function aiLabel() {
   const live = AI.status() === 'gemini';
@@ -643,6 +648,7 @@ async function commitRoutes(next, done, body = { routes: next }) {
 }
 function routesChanged() {
   ensureLive(state.live); Object.keys(state.live).forEach(sync);
+  state.ann.forEach(a => { a.routes = a.routes.filter(id => byId(id)); });
   if (state.user.route && !byId(state.user.route)) state.user.route = '';
   state.reports = state.reports.filter(r => byId(r.route));
   fillRouteSelect();
@@ -774,6 +780,136 @@ $('#admForm').addEventListener('submit', e => {
     toast(isNew ? `Route ${d.id} ${d.name} added.` : `Route ${d.id} saved.`);
   });
 });
+
+/* ============ announcements ============ */
+// Kept in the shared database when it is connected, otherwise in this browser.
+const ANN_KEY = 'campusride.announcements.v1';
+const H = 3600000, DAY = 86400000;
+state.ann = D.announcements.map(({ hoursAgo, daysLeft, ...a }) => ({ ...a, at: Date.now() - hoursAgo * H, until: daysLeft ? Date.now() + daysLeft * DAY : null, by: 'Transport Office' }));
+try { const saved = JSON.parse(localStorage.getItem(ANN_KEY) || 'null'); if (Array.isArray(saved)) state.ann = saved; } catch { }
+const saveAnnLocal = () => { try { localStorage.setItem(ANN_KEY, JSON.stringify(state.ann)); } catch { } };
+const activeAnn = () => state.ann.filter(a => !a.until || a.until > Date.now())
+  .sort((a, b) => (b.level === 'important') - (a.level === 'important') || b.at - a.at);
+const forMe = a => !a.routes.length || !state.user.route || a.routes.includes(state.user.route);
+const audience = a => a.routes.length ? a.routes.map(id => `<span class="aud">Route ${id}${byId(id) ? ' · ' + esc(byId(id).name) : ''}</span>`).join('') : '<span class="aud all">Everyone</span>';
+const leftText = t => { const d = t - Date.now(); return d < H ? 'ends within the hour' : d < DAY ? `ends in ${Math.round(d / H)} hr` : `ends in ${Math.round(d / DAY)} day${Math.round(d / DAY) > 1 ? 's' : ''}`; };
+let annDraft = null, annArmed = '', annBusy = false, annErr = '';
+const newDraft = () => ({ title: '', text: '', routes: [], level: 'info', days: '3' });
+
+async function loadSharedAnn() {
+  try {
+    const r = await fetch('/api/announcements', { cache: 'no-store' });
+    if (!r.ok) return;
+    const data = await r.json();
+    if (!data.shared || !Array.isArray(data.items)) return;
+    if (JSON.stringify(data.items) === JSON.stringify(state.ann)) return;
+    state.ann = data.items;
+    renderNews(); renderLists();
+  } catch { }
+}
+
+function annItem(a) {
+  return `<li class="ann ${a.level}">
+    <span class="ann-ic">${icon(a.level === 'important' ? 'bell' : 'mega')}</span>
+    <div>
+      <div class="ann-top">${a.level === 'important' ? '<span class="imp">Important</span>' : ''}${audience(a)}</div>
+      ${a.title ? `<h4>${esc(a.title)}</h4>` : ''}
+      <p>${esc(a.text)}</p>
+      <small>${esc(a.by || 'Transport Office')} · ${ago(a.at)}${a.until ? ' · ' + leftText(a.until) : ''}</small>
+    </div>
+    ${isAdmin() ? `<button type="button" class="btn ghost danger sm" data-ann-rm="${a.id}" ${annBusy ? 'disabled' : ''}>${icon('trash')}${annArmed === a.id ? 'Click again' : 'Remove'}</button>` : ''}
+  </li>`;
+}
+
+function renderNews() {
+  const all = activeAnn(), mine = all.filter(forMe), hasRoute = !!state.user.route;
+  const view = hasRoute ? state.annView : 'all';
+  const list = view === 'mine' ? mine : all;
+  $('#navNews').textContent = mine.length; $('#navNews').hidden = !mine.length;
+  $('#annTabs').innerHTML = hasRoute ? [['mine', 'For you', mine.length], ['all', 'All', all.length]].map(([k, n, c]) => `<button type="button" data-annv="${k}" class="${view === k ? 'on' : ''}">${n}<span>${c}</span></button>`).join('') : '';
+  $('#annTabs').hidden = !hasRoute;
+  $('#annSub').textContent = hasRoute && view === 'mine' ? `For everyone and for Route ${state.user.route}.` : 'Notices from the transport office for everyone or for specific routes.';
+  $('#annList').innerHTML = list.length ? list.map(annItem).join('') : `<li class="ann-empty">${icon('mega')}No announcements right now.</li>`;
+  // overview strip: the newest notices that matter to this student
+  $('#annStrip').innerHTML = mine.slice(0, 2).map(a => `<button type="button" class="ann-mini ${a.level}" data-go-news>${icon(a.level === 'important' ? 'bell' : 'mega')}<span><b>${a.title ? esc(a.title) : a.level === 'important' ? 'Important notice' : 'Announcement'}</b>${esc(a.text)}</span><em>${a.routes.length ? 'Route ' + a.routes.join(', ') : 'Everyone'}</em></button>`).join('')
+    + (mine.length > 2 ? `<button type="button" class="ann-more" data-go-news>+${mine.length - 2} more</button>` : '');
+  renderAnnForm();
+}
+
+function renderAnnForm() {
+  const f = $('#annForm');
+  f.hidden = !isAdmin();
+  if (!isAdmin()) return;
+  const d = annDraft ??= newDraft();
+  f.innerHTML = `
+    <div class="box-h"><div><h2>Post an announcement</h2><p>${shared.on ? 'Everyone it is meant for will see it as soon as you post.' : 'Saved in this browser only until the shared database is connected.'}</p></div></div>
+    <div class="fld"><label for="annTitle">Title <span class="opt">(optional)</span></label><input class="tx" id="annTitle" data-a="title" maxlength="80" value="${esc(d.title)}" placeholder="e.g. No buses on Friday"></div>
+    <div class="fld"><label for="annText">Message</label><textarea class="tx" id="annText" data-a="text" maxlength="600" rows="3" placeholder="What should students know?">${esc(d.text)}</textarea><small class="count">${d.text.length}/600</small></div>
+    <div class="fld"><label>Send to</label><div class="seg" id="annTo">
+      <button type="button" data-to="" class="${d.routes.length ? '' : 'on'}">${icon('users')}Everyone</button>
+      ${D.routes.map(r => `<button type="button" data-to="${r.id}" class="${d.routes.includes(r.id) ? 'on' : ''}">Route ${r.id} · ${esc(r.name)}</button>`).join('')}
+    </div></div>
+    <div class="ann-row">
+      <div class="fld"><label>Type</label><div class="seg" id="annLvl">
+        <button type="button" data-lvl="info" class="${d.level === 'info' ? 'on' : ''}">${icon('mega')}Info</button>
+        <button type="button" data-lvl="important" class="${d.level === 'important' ? 'on' : ''}">${icon('bell')}Important</button></div></div>
+      <div class="fld"><label for="annDays">Show until</label><select class="sel" id="annDays" data-a="days">
+        ${[['1', '1 day'], ['3', '3 days'], ['7', '1 week'], ['30', '1 month'], ['0', 'I remove it']].map(([v, n]) => `<option value="${v}"${d.days === v ? ' selected' : ''}>${n}</option>`).join('')}
+      </select></div>
+    </div>
+    <p class="err" role="alert">${esc(annErr)}</p>
+    <button class="btn pri" type="submit" ${annBusy ? 'disabled' : ''}>${icon('send')}${annBusy ? 'Posting…' : `Post to ${d.routes.length ? (d.routes.length === 1 ? 'Route ' + d.routes[0] : d.routes.length + ' routes') : 'everyone'}`}</button>`;
+}
+
+$('#annForm').addEventListener('input', e => {
+  const k = e.target.dataset.a; if (!k) return;
+  annDraft[k] = e.target.value;
+  if (k === 'text') $('#annForm .count').textContent = `${annDraft.text.length}/600`;
+  if (annErr) { annErr = ''; $('#annForm .err').textContent = ''; }
+});
+$('#annForm').addEventListener('change', e => { if (e.target.dataset.a === 'days') annDraft.days = e.target.value; });
+$('#annForm').addEventListener('click', e => {
+  const to = e.target.closest('[data-to]'), lvl = e.target.closest('[data-lvl]');
+  if (to) {
+    const id = to.dataset.to, d = annDraft;
+    d.routes = !id ? [] : d.routes.includes(id) ? d.routes.filter(x => x !== id) : [...d.routes, id].sort();
+    renderAnnForm();
+  }
+  if (lvl) { annDraft.level = lvl.dataset.lvl; renderAnnForm(); }
+});
+$('#annForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const d = annDraft, text = d.text.trim(), title = d.title.trim();
+  if (!text) { annErr = 'Write a message first.'; return renderAnnForm(); }
+  const add = { title, text, routes: d.routes, level: d.level, until: +d.days ? Date.now() + +d.days * DAY : null };
+  annBusy = true; renderAnnForm();
+  try {
+    let item;
+    if (shared.on) item = (await adminCall({ add }, shared.key, '/api/announcements')).item;
+    else { item = { id: 'l' + Date.now().toString(36), ...add, at: Date.now(), by: 'Transport Office' }; }
+    state.ann = [item, ...state.ann.filter(a => a.id !== item.id)];
+    if (!shared.on) saveAnnLocal();
+    annDraft = null; annErr = '';
+    toast(add.routes.length ? `Announcement posted to Route ${add.routes.join(', ')}.` : 'Announcement posted to everyone.');
+  } catch (err) { annErr = err.message; }
+  annBusy = false;
+  renderNews(); renderLists();
+});
+$('#annList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-ann-rm]'); if (!b || !isAdmin()) return;
+  const id = b.dataset.annRm;
+  if (annArmed !== id) { annArmed = id; return renderNews(); }
+  annArmed = ''; annBusy = true; renderNews();
+  try {
+    if (shared.on) await adminCall({ remove: id }, shared.key, '/api/announcements');
+    state.ann = state.ann.filter(a => a.id !== id);
+    if (!shared.on) saveAnnLocal();
+    toast('Announcement removed.');
+  } catch (err) { toast(err.message); }
+  annBusy = false; renderNews(); renderLists();
+});
+$('#annTabs').addEventListener('click', e => { const b = e.target.closest('[data-annv]'); if (b) { state.annView = b.dataset.annv; renderNews(); } });
+document.addEventListener('click', e => { if (e.target.closest('[data-go-news]')) panel('news'); });
 
 /* ============ start ============ */
 renderLanding();

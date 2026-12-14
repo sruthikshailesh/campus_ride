@@ -55,6 +55,12 @@ window.CampusAI = (() => {
     const delayed = ctx.routes.filter(r => ctx.live[r.id].status === 'delayed');
     const mine = ctx.routes.find(r => r.id === ctx.userRoute);
 
+    if (/announce|notice|news|update from|circular|holiday/.test(q)) {
+      const list = (ctx.announcements || []).filter(a => !a.routes.length || !ctx.userRoute || a.routes.includes(ctx.userRoute));
+      if (!list.length) return `There are **no announcements** from the transport office right now.`;
+      return `Latest from the transport office:\n${list.slice(0, 4).map(a => `• ${a.level === 'important' ? '**Important:** ' : ''}${a.title ? `**${a.title}**: ` : ''}${a.text} _(${a.routes.length ? 'Route ' + a.routes.join(', ') : 'Everyone'})_`).join('\n')}`;
+    }
+
     if (/^(hi|hello|hey|vanakkam|good (morning|afternoon|evening))\b/.test(q))
       return `Hi! I'm the Campus Bus AI for Rathinam Technical Campus. I can tell you **which bus stops where**, **today's timings**, and **live delays** reported by students. Try "Which bus stops at Kurichi?"`;
 
@@ -129,6 +135,7 @@ window.CampusAI = (() => {
           live: { status: l.status, departed: !!l.departed, delayMinutes: l.delay || 0, busNear: r.stops[l.pos]?.[0], reason: l.reason || null }
         };
       }),
+      announcements: (ctx.announcements || []).slice(0, 10).map(a => ({ title: a.title || null, text: a.text, forRoutes: a.routes.length ? a.routes : 'everyone', important: a.level === 'important', postedMinutesAgo: Math.round((Date.now() - a.at) / 60000) })),
       recentReports: ctx.reports.slice(0, 8).map(x => x.kind === 'status'
         ? { route: x.route, staffUpdate: x.text, minutesAgo: Math.round((Date.now() - x.at) / 60000) }
         : { route: x.route, delayMinutes: x.delay, reason: x.reason, near: x.near || null, minutesAgo: Math.round((Date.now() - x.at) / 60000), resolved: !!x.cleared })

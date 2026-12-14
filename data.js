@@ -77,5 +77,11 @@ window.CR_DATA = (() => {
     { id: 'ADMIN01', name: 'Transport Admin', role: 'Transport admin', admin: true }
   ];
 
-  return { CAMPUS, routes, live, reports, staff };
+  // Sample announcements (routes: [] means everyone). hoursAgo / daysLeft are turned into timestamps at load.
+  const announcements = [
+    { id: 'a1', title: 'Pickup point change at Palladam', text: 'From Monday, Route 04 picks up at the new Palladam bus stand (opposite the old one). Timings stay the same.', routes: ['04'], level: 'important', hoursAgo: 3, daysLeft: 6 },
+    { id: 'a2', title: 'Bus pass renewal', text: 'Renew your bus pass for the next semester at the transport office (Block A, ground floor) before 20 December, 9 AM to 4 PM.', routes: [], level: 'info', hoursAgo: 26, daysLeft: 6 }
+  ];
+
+  return { CAMPUS, routes, live, reports, staff, announcements };
 })();

@@ -22,8 +22,15 @@ Landing → Sign In (or Guest/Demo) → animated bus loader (~2.8 s) → Dashboa
   and saved routes reach every student. Without it, the demo admin works with any password and changes stay
   in that browser only.
 
-## Shared routes (Upstash Redis on Vercel)
-`api/routes.js` stores the route list in Redis. Anyone can read it; saving needs the admin password.
+## Announcements
+Admins post notices from **Announcements** in the sidebar, either to everyone or to one or more routes, as Info
+or Important, for 1 day up to 1 month (or until removed). Students see notices for everyone plus their usual
+route at the top of Overview, under **Announcements** (For you / All), inside the route card, and the AI can
+answer questions about them. Stored by `api/announcements.js` in the same Redis database; without it they stay
+in the browser.
+
+## Shared routes and announcements (Upstash Redis on Vercel)
+`api/routes.js` stores the route list and `api/announcements.js` the announcements in Redis (helpers in `api/_store.js`). Anyone can read it; saving needs the admin password.
 1. In the Vercel project, open **Storage** (or the Marketplace), add **Upstash for Redis**, and connect it to this
    project. It adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
 2. In **Settings → Environment Variables**, add `ADMIN_PASSWORD` (a long password only transport admins know).
