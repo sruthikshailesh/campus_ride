@@ -59,7 +59,7 @@ window.CampusAI = (() => {
       return `Hi! I'm the Campus Bus AI for Rathinam Technical Campus. I can tell you **which bus stops where**, **today's timings**, and **live delays** reported by students. Try "Which bus stops at Kurichi?"`;
 
     if (/delay|late|running behind|on time|status/.test(q) && !findStop(q, ctx)) {
-      if (!delayed.length) return `Good news: **all 6 routes are on time** right now. No delay reports in the last hour.`;
+      if (!delayed.length) return `Good news: **all ${ctx.routes.length} routes are on time** right now. No delay reports in the last hour.`;
       const lines = delayed.map(r => {
         const l = ctx.live[r.id];
         return `• **${label(r)}**: about ${l.delay} mins late${l.reason ? ` (${l.reason.toLowerCase()}` + (l.near ? ` near ${l.near})` : ')') : ''}`;
@@ -108,7 +108,7 @@ window.CampusAI = (() => {
     if (/report|breakdown|rain|traffic/.test(q))
       return `To report a delay, open **Report Delay** in the sidebar, pick the route, how late it is and why. Your report updates the route's status for everyone instantly.`;
 
-    return `I can help with bus stops, timings and delays for our 6 routes (Vadavalli, Kavundampalayam, Idaiyarpalayam, Tiruppur, Ukkadam, Gandhipuram). Try:\n• "Which bus stops at Sundarapuram?"\n• "Is route 04 late?"\n• "Last bus to Ukkadam?"`;
+    return `I can help with bus stops, timings and delays for our ${ctx.routes.length} routes (${ctx.routes.map(r => r.name).join(", ")}). Try:\n• "Which bus stops at Sundarapuram?"\n• "Is route 04 late?"\n• "Last bus to Ukkadam?"`;
   }
 
   /* ---------- Gemini provider (via api/chat.js) ---------- */

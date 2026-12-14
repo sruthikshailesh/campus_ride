@@ -6,6 +6,19 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (n, cls = 'i') => `<svg class="${cls}"><use href="#i-${n}"/></svg>`;
 const byId = id => D.routes.find(r => r.id === id);
+
+// Routes edited by the admin are kept in this browser (localStorage) until a real database is added.
+const ROUTES_KEY = 'campusride.routes.v1';
+const DEFAULT_ROUTES = structuredClone(D.routes);
+try {
+  const saved = JSON.parse(localStorage.getItem(ROUTES_KEY) || 'null');
+  if (Array.isArray(saved) && saved.length && saved.every(r => r && r.id && Array.isArray(r.stops) && r.stops.length >= 2)) D.routes.splice(0, D.routes.length, ...saved);
+} catch { /* storage blocked or corrupt: keep the built-in routes */ }
+const ensureLive = (live = D.live) => D.routes.forEach(r => {
+  live[r.id] ??= { departed: false, delay: 0, pos: 0 };
+  if (live[r.id].pos >= r.stops.length) live[r.id].pos = 0;
+});
+ensureLive();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const state = {
@@ -24,13 +37,15 @@ const delays = [[5, '5 mins'], [10, '10 mins'], [15, '15+ mins']];
 const sync = id => { const l = state.live[id]; l.status = l.delay > 0 ? 'delayed' : l.departed ? 'departed' : 'ontime'; };
 Object.keys(state.live).forEach(sync);
 const isStaff = () => state.user.staff;
+const isAdmin = () => !!state.user.admin;
+const countWord = n => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'][n] || String(n);
 const statusText = id => { const l = state.live[id]; return l.status === 'delayed' ? `Delayed ${l.delay} min` : l.status === 'departed' ? 'Departed' : 'On Time'; };
 const pill = id => `<span class="pill ${state.live[id].status}">${statusText(id)}</span>`;
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min${m > 1 ? 's' : ''} ago` : `${Math.floor(m / 60)} hr${m >= 120 ? 's' : ''} ago`; };
 const arrive = r => toMin(r.morning) + r.stops.at(-1)[1];
 const via = r => r.stops.slice(1, -1).map(s => s[0]);
-const uniqStops = new Set(D.routes.flatMap(r => r.stops.slice(0, -1).map(s => s[0]))).size;
+const uniqStops = () => new Set(D.routes.flatMap(r => r.stops.slice(0, -1).map(s => s[0]))).size;
 
 function timeline(r, run = 'm', compact = false) {
   const l = state.live[r.id];
@@ -90,8 +105,9 @@ function renderLanding() {
       <div><h4>${esc(r.origin)} → Rathinam</h4><small>via ${esc(via(r).slice(0, 3).join(', '))}</small></div>
       <div class="times"><div>Morning<b>${fmt(toMin(r.morning))}</b></div><div>Evening<b>${r.evening.map(t => fmt(toMin(t))).join(' · ')}</b></div></div>
     </div>`).join('');
-  $('.hero .meta div:nth-child(2) strong').textContent = uniqStops;
-  $('#legend').innerHTML = D.routes.map(r => `<li><i style="background:${MAP.colors[r.id]}"></i><b>${r.id}</b> ${esc(r.name)}<span>${pill(r.id)}</span></li>`).join('');
+  $('.hero .meta div:nth-child(2) strong').textContent = uniqStops();
+  $('#liveCount').textContent = `${D.routes.length} routes to Rathinam Technical Campus`;
+  $('#legend').innerHTML = D.routes.map(r => `<li><i style="background:${mapInfo(r).c}"></i><b>${r.id}</b> ${esc(r.name)}<span>${pill(r.id)}</span></li>`).join('');
 }
 addEventListener('scroll', () => $('#nav').classList.toggle('scrolled', scrollY > 8), { passive: true });
 
@@ -152,11 +168,19 @@ function smooth(p) {
   }
   return d;
 }
+// Routes added by the admin have no hand-drawn path, so give them a simple line into campus.
+const EXTRA_COLORS = ['#B0466B', '#3A8FA3', '#7A5BC7', '#C26A2E', '#4F7D2E', '#8A5A44'];
+function mapInfo(r) {
+  if (MAP.pts[r.id]) return { pts: MAP.pts[r.id], c: MAP.colors[r.id], o: MAP.off[r.id] ?? 0 };
+  const k = D.routes.filter(x => !MAP.pts[x.id]).indexOf(r), a = Math.PI * (0.9 + 0.35 * (k % 6)), R = 250 - (k % 2) * 40;
+  const [cx, cy] = MAP.campus, sx = Math.round(Math.min(570, Math.max(40, 330 + Math.cos(a) * R))), sy = Math.round(Math.min(420, Math.max(50, 300 + Math.sin(a) * R * .9)));
+  return { pts: [[sx, sy], [Math.round((sx + 300) / 2), Math.round((sy + 300) / 2)], [300, 300], [305, 355], [315, 395], [cx, cy]], c: EXTRA_COLORS[k % EXTRA_COLORS.length], o: 0 };
+}
 function routeMap(id, { labels = true } = {}) {
   const [cx, cy] = MAP.campus;
   const lines = D.routes.map((r, k) => {
-    const o = MAP.off[r.id], p = MAP.pts[r.id].map(([x, y], i, arr) => i === arr.length - 1 ? [x, y] : [x + o, y + o * .4]);
-    const d = smooth(p), c = MAP.colors[r.id], dur = (r.stops.at(-1)[1] / 6).toFixed(1);
+    const mi = mapInfo(r), o = mi.o, p = mi.pts.map(([x, y], i, arr) => i === arr.length - 1 ? [x, y] : [x + o, y + o * .4]);
+    const d = smooth(p), c = mi.c, dur = (r.stops.at(-1)[1] / 6).toFixed(1);
     return { r, d, c, dur, k, o: p[0] };
   });
   return `<svg class="rmap" viewBox="0 20 600 510" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
@@ -173,13 +197,17 @@ function routeMap(id, { labels = true } = {}) {
     </g>
   </svg>`;
 }
-$$('[data-map]').forEach(el => el.innerHTML = routeMap(el.dataset.map, { labels: el.dataset.map !== 'mini' }));
-if (reduce) $$('.rmap').forEach(s => s.pauseAnimations());
+function drawMaps() {
+  $$('[data-map]').forEach(el => el.innerHTML = routeMap(el.dataset.map, { labels: el.dataset.map !== 'mini' }));
+  if (reduce) $$('.rmap').forEach(s => s.pauseAnimations());
+}
+drawMaps();
 
 
 
 /* ============ sign in ============ */
-$('#myRoute').innerHTML += D.routes.map(r => `<option value="${r.id}">Route ${r.id} · ${esc(r.name)}</option>`).join('');
+const fillRouteSelect = () => { $('#myRoute').innerHTML = '<option value="">No preference</option>' + D.routes.map(r => `<option value="${r.id}">Route ${r.id} · ${esc(r.name)}</option>`).join(''); };
+fillRouteSelect();
 $('#eye').addEventListener('click', () => {
   const pw = $('#pw'), show = pw.type === 'password';
   pw.type = show ? 'text' : 'password';
@@ -196,12 +224,14 @@ $('#signForm').addEventListener('submit', e => {
   if (!id || !okId || pw.length < 4) { const f = $('#signForm'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); return; }
   const raw = id.includes('@') ? id.split('@')[0].split(/[._]/)[0] : id.toUpperCase();
   const st = D.staff.find(x => x.id === id.toUpperCase());
-  state.user = st ? { name: st.name, route: $('#myRoute').value, guest: false, staff: true, role: st.role }
+  state.user = st ? { name: st.name, route: $('#myRoute').value, guest: false, staff: true, admin: !!st.admin, role: st.role }
     : { name: id.includes('@') ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw, route: $('#myRoute').value, guest: false, staff: false, role: 'Student' };
   show('loading');
 });
 $('#guest').addEventListener('click', () => { state.user = { name: 'Student', route: $('#myRoute').value, guest: true, staff: false, role: 'Guest' }; show('loading'); });
-$('#staffDemo').addEventListener('click', () => { $('#uid').value = 'TRANSPORT01'; $('#pw').value = 'demo'; fieldErr('#fId', '#eId'); fieldErr('#fPw', '#ePw'); $('#signForm').requestSubmit(); });
+const demoSignIn = id => { $('#uid').value = id; $('#pw').value = 'demo'; fieldErr('#fId', '#eId'); fieldErr('#fPw', '#ePw'); $('#signForm').requestSubmit(); };
+$('#staffDemo').addEventListener('click', () => demoSignIn('TRANSPORT01'));
+$('#adminDemo').addEventListener('click', () => demoSignIn('ADMIN01'));
 
 /* ============ loader ============ */
 const stopsX = [70, 180, 290, 400, 510];
@@ -247,6 +277,8 @@ function enterApp() {
   $('#meName').textContent = u.name;
   $('#meRoute').textContent = u.staff ? u.role : u.guest ? 'Guest · Demo mode' : mine ? `Route ${mine.id} · ${mine.name}` : 'Signed in';
   $('#roleTag').hidden = !u.staff;
+  $('#roleTag').textContent = u.admin ? 'Admin' : 'Transport staff';
+  $('#navAdmin').hidden = !u.admin;
   if (mine) state.open.listOverview = mine.id;
   panel('overview');
   renderAll();
@@ -254,6 +286,8 @@ function enterApp() {
 
 function renderAll() {
   renderStats(); renderLists(); renderTable(); renderFeeds(); renderAlert(); renderLanding();
+  $('#allRoutesSub').textContent = `${countWord(D.routes.length)} route${D.routes.length === 1 ? '' : 's'} serving the campus, morning and evening.`;
+  if (isAdmin()) renderAdmin();
   $('#navDelays').textContent = D.routes.filter(r => state.live[r.id].status === 'delayed').length;
 }
 
@@ -272,7 +306,7 @@ function renderStats() {
   const st = D.routes.map(r => state.live[r.id].status);
   const { d, secs } = nextDeparture();
   const cards = [
-    ['a', 'bus', 'Active routes', D.routes.length, `${uniqStops} pickup stops`],
+    ['a', 'bus', 'Active routes', D.routes.length, `${uniqStops()} pickup stops`],
     ['b', 'check', 'Buses on time', st.filter(s => s !== 'delayed').length, `${D.routes.filter(r => state.live[r.id].departed).length} of ${D.routes.length} departed`],
     ['c', 'bell', 'Active delays', st.filter(s => s === 'delayed').length, 'From student reports'],
     ['d', 'clock', 'Next departure', `<span id="cd">${hms(secs)}</span>`, `Route ${d.r.id} · ${fmt(d.t)} ${d.w}`]
@@ -388,7 +422,7 @@ $('#sideNav').addEventListener('click', e => {
 const closeSide = () => { $('#side').classList.remove('open'); $('#scrim').classList.remove('open'); };
 $('#menuBtn').addEventListener('click', () => { $('#side').classList.add('open'); $('#scrim').classList.add('open'); });
 $('#scrim').addEventListener('click', closeSide);
-$('#signOut').addEventListener('click', () => { closeChat(); state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; chatHistory.length = 0; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
+$('#signOut').addEventListener('click', () => { closeChat(); adm.draft = null; adm.armed = ''; state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; chatHistory.length = 0; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
 
 /* ----- global search ----- */
 let hits = [], act = 0;
@@ -500,7 +534,8 @@ const chatContext = () => ({ routes: D.routes, live: state.live, reports: state.
 const wide = () => matchMedia('(min-width:1500px)').matches;
 function aiLabel() {
   const live = AI.status() === 'gemini';
-  $('#aiMode').textContent = live ? 'Powered by Gemini · knows all 6 routes' : 'Offline mode · knows all 6 routes';
+  const n = `knows all ${D.routes.length} routes`;
+  $('#aiMode').textContent = live ? `Powered by Gemini · ${n}` : `Offline mode · ${n}`;
   $('#aiDisc').textContent = live ? 'AI answers can be wrong. Confirm with the transport office.' : 'Offline answers from the sample route data.';
 }
 function openChat() {
@@ -546,6 +581,147 @@ async function send(text) {
 $('#chatForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#chatIn').value; $('#chatIn').value = ''; send(v); });
 $('#chips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) send(b.textContent); });
 addEventListener('resize', () => { if (state.chatOpen) $('#shell').classList.toggle('docked', wide()); });
+
+/* ============ admin: manage routes and stops ============ */
+const adm = { sel: null, draft: null, err: '', armed: '' };
+const isTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+const nextRouteId = () => String(Math.max(0, ...D.routes.map(r => parseInt(r.id, 10) || 0)) + 1).padStart(2, '0');
+function saveRoutes() {
+  try { localStorage.setItem(ROUTES_KEY, JSON.stringify(D.routes)); return true; } catch { return false; }
+}
+function routesChanged() {
+  ensureLive(state.live); Object.keys(state.live).forEach(sync);
+  if (state.user.route && !byId(state.user.route)) state.user.route = '';
+  state.reports = state.reports.filter(r => byId(r.route));
+  fillRouteSelect();
+  $$('[data-report]').forEach(box => {
+    const f = box.querySelector('form'), v = f.route.value;
+    f.route.innerHTML = '<option value="">Select route</option>' + D.routes.map(r => `<option value="${r.id}">Route ${r.id} · ${esc(r.name)}</option>`).join('');
+    setForm(box, { route: byId(v) ? v : '' });
+  });
+  drawMaps();
+  renderAll();
+}
+function pickRoute(id) {
+  adm.sel = id; adm.err = ''; adm.armed = '';
+  adm.draft = id === 'new'
+    ? { id: nextRouteId(), name: '', origin: '', bus: '', driver: '', seats: 50, morning: '07:00', evening: ['16:30'], stops: [['', 0], [D.CAMPUS, 45]] }
+    : structuredClone(byId(id));
+  renderAdmin();
+}
+function renderAdmin() {
+  if (!adm.draft || (adm.sel !== 'new' && !byId(adm.sel))) { adm.sel = D.routes[0]?.id || 'new'; return pickRoute(adm.sel); }
+  $('#admRoutes').innerHTML = D.routes.map(r => `<li><button type="button" data-pick="${r.id}" class="${r.id === adm.sel ? 'on' : ''}"><span class="badge">${r.id}</span><span><b>${esc(r.name)}</b><small>${r.stops.length - 1} pickup stop${r.stops.length === 2 ? '' : 's'}</small></span></button></li>`).join('')
+    + (adm.sel === 'new' ? `<li><button type="button" class="on"><span class="badge">${adm.draft.id}</span><span><b>New route</b><small>Not saved yet</small></span></button></li>` : '');
+  const d = adm.draft, last = d.stops.length - 1;
+  $('#admForm').innerHTML = `
+    <div class="box-h"><div><h2>${adm.sel === 'new' ? 'Add a new route' : `Edit Route ${d.id}`}</h2><p>The last stop is always ${esc(D.CAMPUS)}. Minutes are counted from the first stop in the morning.</p></div></div>
+    <div class="adm-grid">
+      <div class="fld"><label>Route name</label><input class="tx" data-f="name" value="${esc(d.name)}" placeholder="e.g. Pollachi" maxlength="40"></div>
+      <div class="fld"><label>Bus number</label><input class="tx" data-f="bus" value="${esc(d.bus)}" placeholder="TN 38 X 0000" maxlength="20"></div>
+      <div class="fld"><label>Driver</label><input class="tx" data-f="driver" value="${esc(d.driver)}" placeholder="Driver name" maxlength="40"></div>
+      <div class="fld"><label>Seats</label><input class="tx" data-f="seats" type="number" min="1" max="120" value="${esc(d.seats)}"></div>
+      <div class="fld"><label>Morning departure</label><input class="tx" data-f="morning" type="time" value="${esc(d.morning)}"></div>
+      <div class="fld"><label>Evening departures from campus</label><input class="tx" data-f="evening" value="${esc(d.evening.join(', '))}" placeholder="16:30, 17:30"></div>
+    </div>
+    <div class="adm-stops-h"><h3>Stops</h3><span>${d.stops.length - 1} pickup + campus</span></div>
+    <ol class="adm-stops">${d.stops.map(([n, m], i) => `
+      <li class="${i === last ? 'campus' : ''}">
+        <span class="no">${i + 1}</span>
+        ${i === last ? `<span class="nm">${esc(D.CAMPUS)}</span>` : `<input class="tx" data-stop="${i}" data-k="0" value="${esc(n)}" placeholder="${i === 0 ? 'First stop (route origin)' : 'Stop name'}" maxlength="50" aria-label="Stop ${i + 1} name">`}
+        <label class="mins"><input class="tx" type="number" min="0" max="300" data-stop="${i}" data-k="1" value="${m}" ${i === 0 ? 'disabled' : ''} aria-label="Minutes from start"><span>min</span></label>
+        <span class="ops">${i === last ? '' : `
+          <button type="button" class="ic-btn" data-op="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">${icon('up')}</button>
+          <button type="button" class="ic-btn" data-op="down" data-i="${i}" ${i >= last - 1 ? 'disabled' : ''} aria-label="Move down">${icon('down')}</button>
+          <button type="button" class="ic-btn del" data-op="rm" data-i="${i}" ${last === 1 ? 'disabled' : ''} aria-label="Remove stop">${icon('trash')}</button>`}</span>
+      </li>`).join('')}
+    </ol>
+    <button type="button" class="btn sec" data-op="add">${icon('plus')}Add stop before campus</button>
+    <p class="err adm-err" role="alert">${esc(adm.err)}</p>
+    <div class="adm-acts">
+      <button class="btn pri" type="submit">${icon('check')}${adm.sel === 'new' ? 'Add route' : 'Save changes'}</button>
+      ${adm.sel === 'new' ? `<button type="button" class="btn ghost" data-op="cancel">Cancel</button>`
+        : `<button type="button" class="btn ghost danger" data-op="delete">${icon('trash')}${adm.armed === 'delete' ? 'Click again to delete' : 'Delete route'}</button>`}
+    </div>
+    <p class="hint">Changes are saved in this browser for now. They will reach every student once a shared database is connected.</p>`;
+  $('#admReset').textContent = adm.armed === 'reset' ? 'Click again to reset' : 'Reset to original routes';
+}
+function validate(d) {
+  if (!d.name.trim()) return 'Give the route a name.';
+  const pick = d.stops.slice(0, -1);
+  if (pick.some(s => !s[0].trim())) return 'Every stop needs a name.';
+  const names = pick.map(s => s[0].trim().toLowerCase());
+  if (new Set(names).size !== names.length) return 'Two stops have the same name.';
+  if (names.includes(D.CAMPUS.toLowerCase())) return 'The campus is added as the last stop automatically.';
+  for (let i = 1; i < d.stops.length; i++) if (!(Number.isFinite(d.stops[i][1]) && d.stops[i][1] > d.stops[i - 1][1])) return `Stop ${i + 1} must come later than stop ${i} (minutes must keep increasing).`;
+  if (!isTime(d.morning)) return 'Morning departure must be a time like 07:00.';
+  if (!d.evening.length || !d.evening.every(isTime)) return 'Evening departures must be times like 16:30, 17:30.';
+  if (!(d.seats >= 1 && d.seats <= 120)) return 'Seats must be between 1 and 120.';
+  return '';
+}
+$('#admRoutes').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) pickRoute(b.dataset.pick); });
+$('#admNew').addEventListener('click', () => pickRoute('new'));
+$('#admReset').addEventListener('click', () => {
+  if (adm.armed !== 'reset') { adm.armed = 'reset'; return renderAdmin(); }
+  D.routes.splice(0, D.routes.length, ...structuredClone(DEFAULT_ROUTES));
+  try { localStorage.removeItem(ROUTES_KEY); } catch { }
+  adm.draft = null; adm.armed = ''; routesChanged(); toast('Routes reset to the original six.');
+});
+$('#admForm').addEventListener('input', e => {
+  const t = e.target, d = adm.draft;
+  if (adm.err) { adm.err = ''; $('#admForm .adm-err').textContent = ''; }
+  if (t.dataset.f) {
+    const k = t.dataset.f;
+    d[k] = k === 'seats' ? parseInt(t.value, 10) : k === 'evening' ? t.value.split(/[,\s]+/).filter(Boolean) : t.value;
+  } else if (t.dataset.stop) {
+    const i = +t.dataset.stop;
+    d.stops[i][+t.dataset.k] = t.dataset.k === '1' ? parseInt(t.value, 10) : t.value;
+  }
+});
+$('#admForm').addEventListener('click', e => {
+  const b = e.target.closest('[data-op]'); if (!b) return;
+  const d = adm.draft, op = b.dataset.op, i = +b.dataset.i, last = d.stops.length - 1;
+  if (op !== 'delete') adm.armed = '';
+  if (op === 'add') {
+    const prev = d.stops[last - 1][1], camp = d.stops[last][1];
+    const m = camp - prev > 1 ? Math.round((prev + camp) / 2) : prev + 1;
+    d.stops.splice(last, 0, ['', m]);
+    if (camp <= m) d.stops[last + 1][1] = m + 5;
+    renderAdmin();
+    $(`#admForm [data-stop="${last}"][data-k="0"]`)?.focus();
+    return;
+  }
+  if (op === 'rm') d.stops.splice(i, 1);
+  // Moving swaps names only, so the minutes column stays in order.
+  if (op === 'up' || op === 'down') { const j = op === 'up' ? i - 1 : i + 1; [d.stops[i][0], d.stops[j][0]] = [d.stops[j][0], d.stops[i][0]]; }
+  if (op === 'rm' || op === 'up' || op === 'down') d.stops[0][1] = 0;
+  if (op === 'cancel') return pickRoute(D.routes[0]?.id || 'new');
+  if (op === 'delete') {
+    if (adm.armed !== 'delete') { adm.armed = 'delete'; return renderAdmin(); }
+    if (D.routes.length === 1) { adm.err = 'Keep at least one route.'; adm.armed = ''; return renderAdmin(); }
+    const id = adm.sel;
+    D.routes.splice(D.routes.findIndex(r => r.id === id), 1);
+    saveRoutes(); adm.draft = null; adm.armed = ''; routesChanged(); toast(`Route ${id} deleted.`);
+    return;
+  }
+  renderAdmin();
+});
+$('#admForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const d = structuredClone(adm.draft);
+  d.name = d.name.trim(); d.bus = d.bus.trim() || 'Not assigned'; d.driver = d.driver.trim() || 'Not assigned';
+  d.stops = d.stops.map(([n, m], i) => [i === d.stops.length - 1 ? D.CAMPUS : n.trim(), m]);
+  d.evening = [...new Set(d.evening)].sort();
+  adm.err = validate(d); adm.armed = '';
+  if (adm.err) return renderAdmin();
+  d.origin = d.stops[0][0];
+  const isNew = adm.sel === 'new', idx = D.routes.findIndex(r => r.id === d.id);
+  if (isNew) D.routes.push(d); else D.routes[idx] = { ...D.routes[idx], ...d };
+  const stored = saveRoutes();
+  adm.sel = d.id; adm.draft = structuredClone(byId(d.id));
+  routesChanged();
+  toast(isNew ? `Route ${d.id} ${d.name} added.` : `Route ${d.id} saved.` + (stored ? '' : ' (Could not save in this browser.)'));
+});
 
 /* ============ start ============ */
 renderLanding();

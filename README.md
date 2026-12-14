@@ -17,6 +17,7 @@ Landing → Sign In (or Guest/Demo) → animated bus loader (~2.8 s) → Dashboa
 ## Roles
 - Students and guests can view routes and report delays.
 - Only transport staff can mark a bus departed, undo it, set the stop the bus is at, or clear a delay. Demo staff IDs: `TRANSPORT01`, `DRIVER04` (any 4+ character password), or the "Sign in as Transport Staff (Demo)" button. Staff accounts are listed in `data.js` (`staff`). In production, enforce this on the server.
+- Admins can also add, edit, reorder and delete stops and routes from **Manage Routes** in the sidebar. Demo admin ID: `ADMIN01`, or the "Sign in as Admin (Demo)" button. Route changes are saved in the browser (localStorage) for now, so they only show on that device; connect a shared database (for example Vercel KV, Supabase or Firebase) to make them reach every student.
 
 ## AI assistant (Gemini)
 The chat calls `CampusAI.ask()` in `ai.js`. In the default `auto` mode it sends the question, the last 10 chat

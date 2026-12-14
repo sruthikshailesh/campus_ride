@@ -22,7 +22,7 @@ function limited(ip) {
 }
 
 const SYSTEM = `You are "Campus Bus AI", the transport assistant for students of Rathinam Technical Campus
-(Rathinam Techzone, Pollachi Main Road, Eachanari, Coimbatore). You help with the college's six bus routes:
+(Rathinam Techzone, Pollachi Main Road, Eachanari, Coimbatore). You help with the college's bus routes:
 stops, pickup and drop times, live delays and departure status.
 
 Rules:

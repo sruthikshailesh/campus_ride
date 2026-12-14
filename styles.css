@@ -110,8 +110,8 @@ svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .tl .busnow{font-size:12px;color:var(--accent);font-weight:600;display:block}
 
 /* sections */
-.sec{padding:clamp(64px,9vw,112px) 0}
-.sec.alt{background:linear-gradient(var(--bg),var(--stone) 30%,var(--stone) 70%,var(--bg))}
+section.sec{padding:clamp(64px,9vw,112px) 0}
+section.sec.alt{background:linear-gradient(var(--bg),var(--stone) 30%,var(--stone) 70%,var(--bg))}
 .sec-h{max-width:640px;margin-bottom:44px}
 .sec-h h2{font-size:clamp(30px,3.4vw,44px);font-weight:800}
 .sec-h p{color:var(--muted);margin-top:14px;font-size:17px}
@@ -472,7 +472,7 @@ main.pg{padding:clamp(16px,3vw,32px);max-width:1640px}
 
 /* ================= MAKEOVER ================= */
 h1,h2,h3{letter-spacing:-.03em}
-.sec{padding:clamp(56px,7vw,96px) 0}
+section.sec{padding:clamp(56px,7vw,96px) 0}
 .sec-h h2{font-size:clamp(32px,3.6vw,48px);font-weight:800}
 .sec-h{margin-bottom:36px}
 
@@ -598,3 +598,47 @@ h1,h2,h3{letter-spacing:-.03em}
 .auth-art .map{order:3}
 @media(min-width:861px){.auth-art{height:100vh;position:sticky;top:0}}
 @media(max-width:860px){.auth-art{height:250px;padding:8px}.auth-art .logo{display:none}}
+
+/* ---------- admin: manage routes ---------- */
+.adm{display:grid;grid-template-columns:280px 1fr;gap:24px;align-items:start}
+.adm-list ul{list-style:none;padding:0;display:grid;gap:6px;margin-bottom:16px}
+.adm-list li button{width:100%;display:flex;gap:12px;align-items:center;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid transparent;background:none;transition:background .2s,border-color .2s}
+.adm-list li button:hover{background:var(--stone)}
+.adm-list li button.on{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 30%,transparent)}
+.adm-list li b{display:block;font-size:14.5px}
+.adm-list li small{color:var(--muted);font-size:12.5px}
+.adm-list .btn+.btn{margin-top:6px}
+.adm-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
+.adm-grid .fld{margin-bottom:16px}
+input.tx{width:100%;height:46px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 12px;font-size:15px;color:var(--ink);transition:border-color .2s,box-shadow .2s}
+input.tx:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+input.tx:disabled{background:var(--stone);color:var(--muted)}
+.adm-stops-h{display:flex;justify-content:space-between;align-items:baseline;margin:8px 0 10px}
+.adm-stops-h h3{font-size:16px}
+.adm-stops-h span{color:var(--muted);font-size:13px}
+.adm-stops{list-style:none;padding:0;display:grid;gap:8px;margin-bottom:14px}
+.adm-stops li{display:grid;grid-template-columns:30px 1fr 112px 122px;gap:10px;align-items:center}
+.adm-stops .no{width:28px;height:28px;border-radius:50%;background:var(--stone);display:grid;place-items:center;font-size:12.5px;font-weight:700;color:var(--muted)}
+.adm-stops li.campus .no{background:var(--ink);color:#fff}
+.adm-stops .nm{font-weight:600;padding:0 12px;height:46px;display:flex;align-items:center;border-radius:12px;background:var(--stone)}
+.adm-stops .mins{position:relative}
+.adm-stops .mins input{padding-right:40px}
+.adm-stops .mins span{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--muted);pointer-events:none}
+.adm-stops .ops{display:flex;gap:4px}
+.ic-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;color:var(--muted);transition:color .2s,border-color .2s}
+.ic-btn:hover:not(:disabled){color:var(--ink);border-color:var(--muted)}
+.ic-btn.del:hover:not(:disabled){color:#B4441F;border-color:#B4441F}
+.ic-btn:disabled{opacity:.35;cursor:not-allowed}
+.ic-btn svg{width:17px;height:17px}
+.adm-err{display:block;margin:12px 0 0}
+.adm-acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.btn.danger{color:#B4441F}
+.btn.danger:hover{background:#FBEDE7;color:#9A3412}
+.adm-ed .hint{margin-top:12px;color:var(--muted);font-size:13px}
+@media (max-width:1100px){.adm{grid-template-columns:1fr}.adm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  .adm-grid{grid-template-columns:1fr}
+  .adm-stops li{grid-template-columns:28px 1fr 96px;grid-template-areas:"no nm mins" ". ops ops"}
+  .adm-stops .no{grid-area:no}.adm-stops li>input,.adm-stops .nm{grid-area:nm}.adm-stops .mins{grid-area:mins}.adm-stops .ops{grid-area:ops;justify-content:flex-end}
+}
+#sideNav button[hidden]{display:none}

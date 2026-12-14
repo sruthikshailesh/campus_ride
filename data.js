@@ -72,7 +72,9 @@ window.CR_DATA = (() => {
   // Demo accounts allowed to update departure status (everyone else can only view and report delays)
   const staff = [
     { id: 'TRANSPORT01', name: 'Transport Office', role: 'Transport coordinator' },
-    { id: 'DRIVER04', name: 'M. Kannan', role: 'Driver, Route 04' }
+    { id: 'DRIVER04', name: 'M. Kannan', role: 'Driver, Route 04' },
+    // Admin can also add, edit and remove routes and stops
+    { id: 'ADMIN01', name: 'Transport Admin', role: 'Transport admin', admin: true }
   ];
 
   return { CAMPUS, routes, live, reports, staff };
