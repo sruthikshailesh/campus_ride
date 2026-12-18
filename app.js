@@ -21,7 +21,7 @@ const ensureLive = (live = D.live) => D.routes.forEach(r => {
 ensureLive();
 
 // Shared routes for every student: /api/routes on Vercel (Upstash Redis). Off when no database is connected.
-const shared = { on: false, key: '' };
+const shared = { on: false, key: '', staffKey: '' };
 async function adminCall(body, key = shared.key, url = '/api/routes') {
   let r;
   try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-key': key }, body: JSON.stringify(body) }); }
@@ -38,7 +38,7 @@ async function loadShared() {
     const data = await r.json();
     if (!data.shared) return;
     shared.on = true;
-    loadSharedAnn();
+    loadSharedAnn(); loadLive();
     const list = Array.isArray(data.routes) && data.routes.length ? data.routes : structuredClone(DEFAULT_ROUTES);
     if (JSON.stringify(list) === JSON.stringify(D.routes)) return;
     D.routes.splice(0, D.routes.length, ...list);
@@ -46,6 +46,35 @@ async function loadShared() {
     routesChanged();
   } catch { /* offline or no function: keep what we have */ }
 }
+
+// Live delays and departures for everyone (api/live.js). Without a database each device keeps its own.
+let liveSig = '';
+function applyLive(data) {
+  if (!data || !data.shared) return;
+  const sig = JSON.stringify([data.live, data.reports]);
+  if (sig === liveSig) return;
+  liveSig = sig;
+  const fresh = {};
+  D.routes.forEach(r => { fresh[r.id] = { departed: false, delay: 0, pos: 0, reason: '', near: '', ...(data.live[r.id] || {}) }; });
+  state.live = fresh; ensureLive(state.live); Object.keys(state.live).forEach(sync);
+  state.reports = (data.reports || []).map(r => ({ ...r }));
+  if (current?.id === 'app' || current?.id === 'landing') renderAll();
+}
+async function loadLive() {
+  try { const r = await fetch('/api/live', { cache: 'no-store' }); if (r.ok) applyLive(await r.json()); } catch { }
+}
+async function liveCall(body, staff = false) {
+  let r;
+  try { r = await fetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(staff ? { 'x-staff-key': shared.staffKey } : {}) }, body: JSON.stringify(body) }); }
+  catch { throw new Error('Could not reach the server. Check your connection and try again.'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Update failed (HTTP ${r.status}).`);
+  return data;
+}
+const byLabel = () => state.user.staff ? `${state.user.name} · ${state.user.role}` : state.user.guest ? 'A student (guest)' : 'A student';
+// keep every open dashboard in step with other riders
+setInterval(() => { if (shared.on && current?.id === 'app' && document.visibilityState === 'visible') loadLive(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (shared.on && document.visibilityState === 'visible') loadLive(); });
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const state = {
@@ -135,7 +164,7 @@ function renderLanding() {
     </div>`).join('');
   $('.hero .meta div:nth-child(2) strong').textContent = uniqStops();
   $('#liveCount').textContent = `${D.routes.length} routes to Rathinam Technical Campus`;
-  $('#legend').innerHTML = D.routes.map(r => `<li><i style="background:${mapInfo(r).c}"></i><b>${r.id}</b> ${esc(r.name)}<span>${pill(r.id)}</span></li>`).join('');
+  if ($('#legend')) $('#legend').innerHTML = D.routes.map(r => `<li><i style="background:${mapInfo(r).c}"></i><b>${r.id}</b> ${esc(r.name)}<span>${pill(r.id)}</span></li>`).join('');
 }
 addEventListener('scroll', () => $('#nav').classList.toggle('scrolled', scrollY > 8), { passive: true });
 
@@ -225,10 +254,52 @@ function routeMap(id, { labels = true } = {}) {
     </g>
   </svg>`;
 }
-function drawMaps() {
-  $$('[data-map]').forEach(el => el.innerHTML = routeMap(el.dataset.map, { labels: el.dataset.map !== 'mini' }));
-  if (reduce) $$('.rmap').forEach(s => s.pauseAnimations());
+/* departure board (sign-in + landing): split-flap rows that flip between morning and evening runs */
+let boardRun = 'm';
+const pad = (t, n) => String(t).slice(0, n).padEnd(n, ' ');
+function boardRows() {
+  return D.routes.map(r => {
+    const l = state.live[r.id];
+    const m = boardRun === 'm';
+    const t = m ? fmt(toMin(r.morning) + (l.delay || 0)) : fmt(toMin(r.evening[0]));
+    const st = m ? (l.status === 'delayed' ? `LATE ${l.delay}M` : l.departed ? 'DEPARTED' : 'ON TIME') : 'BOARDING';
+    return { id: r.id, to: (m ? r.name + ' → Campus' : 'Campus → ' + r.name).toUpperCase(), t: t.replace(' ', '').toUpperCase(), st, cls: m ? l.status : 'ontime' };
+  });
 }
+const flapCells = (txt, n) => [...pad(txt, n)].map(c => `<b>${c === ' ' ? '&nbsp;' : esc(c)}</b>`).join('');
+function boardHTML() {
+  return `<div class="board" aria-label="Departures board">
+    <div class="board-h"><span><svg class="i"><use href="#i-logo"/></svg>Departures</span><em data-bclock></em></div>
+    <div class="board-sub" data-bsub></div>
+    <ol class="board-rows">${boardRows().map(r => `<li data-brow="${r.id}" class="${r.cls}"><span class="b-id">${r.id}</span><span class="b-to flap">${flapCells(r.to, 22)}</span><span class="b-t flap">${flapCells(r.t, 7)}</span><span class="b-st flap">${flapCells(r.st, 9)}</span></li>`).join('')}</ol>
+  </div>`;
+}
+function flipTo(el, txt, n, delay) {
+  [...pad(txt, n)].forEach((c, i) => {
+    const b = el.children[i]; if (!b || b.textContent === c || (c === ' ' && b.innerHTML === '&nbsp;')) return;
+    if (reduce) { b.textContent = c; return; }
+    setTimeout(() => { b.classList.remove('f'); void b.offsetWidth; b.classList.add('f'); setTimeout(() => { b.innerHTML = c === ' ' ? '&nbsp;' : esc(c); }, 140); }, delay + i * 28);
+  });
+}
+function updateBoard() {
+  const rows = boardRows();
+  $$('.board').forEach(bd => {
+    bd.querySelector('[data-bsub]').textContent = boardRun === 'm' ? 'Morning runs to Rathinam Technical Campus' : 'Evening runs from campus';
+    rows.forEach((r, k) => {
+      const li = bd.querySelector(`[data-brow="${r.id}"]`); if (!li) return;
+      li.className = r.cls;
+      flipTo(li.querySelector('.b-to'), r.to, 22, k * 120);
+      flipTo(li.querySelector('.b-t'), r.t, 7, k * 120 + 200);
+      flipTo(li.querySelector('.b-st'), r.st, 9, k * 120 + 300);
+    });
+  });
+}
+function drawMaps() {
+  $$('[data-map]').forEach(el => { el.innerHTML = boardHTML(); });
+  updateBoard();
+}
+setInterval(() => { $$('[data-bclock]').forEach(c => c.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })); }, 1000);
+setInterval(() => { if (current?.id === 'app' || document.hidden || !$$('.board').length) return; boardRun = boardRun === 'm' ? 'e' : 'm'; updateBoard(); }, 6000);
 drawMaps();
 
 
@@ -254,11 +325,13 @@ $('#signForm').addEventListener('submit', e => {
   const st = D.staff.find(x => x.id === id.toUpperCase());
   const user = st ? { name: st.name, route: $('#myRoute').value, guest: false, staff: true, admin: !!st.admin, role: st.role }
     : { name: id.includes('@') ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw, route: $('#myRoute').value, guest: false, staff: false, role: 'Student' };
-  if (user.admin && shared.on) {
-    // With the shared database on, the admin password is checked by the server (ADMIN_PASSWORD in Vercel).
+  if (user.staff && shared.on) {
+    // With the shared database on, staff and admin passwords are checked by the server (set in Vercel).
     const btn = $('#signForm button[type=submit]'); btn.disabled = true;
-    adminCall({ check: true }, pw).then(() => { shared.key = pw; state.user = user; show('loading'); })
-      .catch(err => { fieldErr('#fPw', '#ePw', err.message); })
+    shared.staffKey = pw;
+    const check = user.admin ? adminCall({ check: true }, pw) : liveCall({ action: 'check' }, true);
+    check.then(() => { if (user.admin) shared.key = pw; state.user = user; show('loading'); })
+      .catch(err => { shared.staffKey = ''; fieldErr('#fPw', '#ePw', err.message.replace('admin password', user.admin ? 'admin password' : 'staff password')); })
       .finally(() => { btn.disabled = false; });
     return;
   }
@@ -267,7 +340,11 @@ $('#signForm').addEventListener('submit', e => {
 });
 $('#guest').addEventListener('click', () => { state.user = { name: 'Student', route: $('#myRoute').value, guest: true, staff: false, role: 'Guest' }; show('loading'); });
 const demoSignIn = id => { $('#uid').value = id; $('#pw').value = 'demo'; fieldErr('#fId', '#eId'); fieldErr('#fPw', '#ePw'); $('#signForm').requestSubmit(); };
-$('#staffDemo').addEventListener('click', () => demoSignIn('TRANSPORT01'));
+$('#staffDemo').addEventListener('click', () => {
+  if (!shared.on) return demoSignIn('TRANSPORT01');
+  $('#uid').value = 'TRANSPORT01'; $('#pw').value = ''; fieldErr('#fId', '#eId');
+  fieldErr('#fPw', '#ePw', 'Enter the staff password set by the transport office.'); $('#pw').focus();
+});
 $('#adminDemo').addEventListener('click', () => {
   if (!shared.on) return demoSignIn('ADMIN01');
   $('#uid').value = 'ADMIN01'; $('#pw').value = ''; fieldErr('#fId', '#eId');
@@ -322,7 +399,7 @@ function enterApp() {
   $('#navAdmin').hidden = !u.admin;
   state.annView = u.route && !u.admin ? 'mine' : 'all'; annDraft = null;
   if (mine) state.open.listOverview = mine.id;
-  loadShared();
+  loadShared(); if (shared.on) loadLive();
   panel('overview');
   renderAll();
 }
@@ -427,6 +504,14 @@ document.addEventListener('click', e => {
     if (a === 'ask') { openChat(); send(`Tell me about route ${id}`); }
     if (!isStaff() && (a === 'clear' || a === 'depart')) return;
     const l = state.live[id], r = byId(id);
+    if (shared.on && (a === 'clear' || a === 'depart')) {
+      act.disabled = true;
+      const action = a === 'clear' ? 'clear' : l.departed ? 'undo' : 'depart';
+      liveCall({ action, route: id, stop: r.stops[l.pos][0], by: byLabel() }, true)
+        .then(d => { applyLive(d); toast(action === 'clear' ? `Route ${id} delay cleared for everyone.` : action === 'depart' ? `Route ${id} marked departed for everyone.` : `Route ${id} set back to not departed.`); })
+        .catch(err => { act.disabled = false; toast(err.message); });
+      return;
+    }
     if (a === 'clear') { Object.assign(l, { delay: 0, reason: '', near: '' }); sync(id); logStatus(id, 'Delay cleared'); toast(`Route ${id} delay cleared.`); renderAll(); }
     if (a === 'depart') {
       l.departed = !l.departed;
@@ -442,6 +527,13 @@ document.addEventListener('input', e => { if (e.target.matches('[data-q]')) { st
 document.addEventListener('change', e => {
   if (!e.target.matches('[data-act-sel=pos]') || !isStaff()) return;
   const id = e.target.closest('.rc').dataset.id, l = state.live[id], r = byId(id);
+  if (shared.on) {
+    const pos = +e.target.value; e.target.disabled = true;
+    liveCall({ action: 'pos', route: id, pos, stop: r.stops[pos][0], by: byLabel() }, true)
+      .then(d => { applyLive(d); toast(`Route ${id} location updated for everyone.`); })
+      .catch(err => { e.target.disabled = false; e.target.value = l.pos; toast(err.message); });
+    return;
+  }
   l.pos = +e.target.value;
   if (l.pos > 0 && !l.departed) l.departed = true;
   sync(id); logStatus(id, `Bus at ${r.stops[l.pos][0]}`); toast(`Route ${id} location updated.`); renderAll();
@@ -467,7 +559,7 @@ $('#sideNav').addEventListener('click', e => {
 const closeSide = () => { $('#side').classList.remove('open'); $('#scrim').classList.remove('open'); };
 $('#menuBtn').addEventListener('click', () => { $('#side').classList.add('open'); $('#scrim').classList.add('open'); });
 $('#scrim').addEventListener('click', closeSide);
-$('#signOut').addEventListener('click', () => { closeChat(); adm.draft = null; adm.armed = ''; shared.key = ''; annDraft = null; annArmed = ''; state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; chatHistory.length = 0; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
+$('#signOut').addEventListener('click', () => { closeChat(); adm.draft = null; adm.armed = ''; shared.key = ''; shared.staffKey = ''; annDraft = null; annArmed = ''; state.q = ''; state.open = {}; state.run = {}; state.filter = 'all'; state.greeted = false; chatHistory.length = 0; $('#msgs').innerHTML = ''; $('#chips').innerHTML = ''; $('#gSearch').value = ''; $('#signForm').reset(); show('landing'); });
 
 /* ----- global search ----- */
 let hits = [], act = 0;
@@ -550,6 +642,21 @@ $$('[data-report]').forEach(box => {
     if (miss) return;
     const id = f.route.value, delay = +sel.delay, near = f.near.value;
     const l = state.live[id];
+    const done = () => {
+      state.alertHidden = false;
+      renderAll();
+      const a = $('#alert'); a.classList.remove('flash'); void a.offsetWidth; a.classList.add('flash');
+      toast(`Thanks! Route ${id} is now marked ${delay}${delay === 15 ? '+' : ''} min late for everyone.`);
+      f.reset(); sel.delay = sel.reason = null; box.querySelectorAll('.seg button').forEach(b => b.classList.remove('on')); setForm(box, { route: '' });
+    };
+    if (shared.on) {
+      const btn = f.querySelector('button.pri'); btn.disabled = true;
+      liveCall({ action: 'report', route: id, delay, reason: sel.reason, near, by: byLabel() })
+        .then(d => { applyLive(d); done(); })
+        .catch(x => { err.textContent = x.message; })
+        .finally(() => { btn.disabled = false; });
+      return;
+    }
     Object.assign(l, { delay, reason: sel.reason, near: near || l.near || '' }); sync(id);
     state.reports.unshift({ route: id, delay, plus: delay === 15, reason: sel.reason, near, at: Date.now(), by: state.user.guest ? 'You (guest)' : 'You', fresh: true });
     state.alertHidden = false;

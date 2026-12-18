@@ -684,3 +684,27 @@ textarea.tx:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px v
 .rc-ann.important svg{color:var(--warn)}
 #annTabs[hidden]{display:none}
 @media (max-width:640px){.ann-row{grid-template-columns:1fr;gap:0}.ann{grid-template-columns:auto minmax(0,1fr)}.ann .btn{grid-column:2;justify-self:start}.ann-mini em{display:none}}
+
+/* ---------- departure board ---------- */
+.board{background:#0F1A33;color:#F4EFE6;border-radius:20px;padding:20px 20px 16px;box-shadow:0 20px 50px rgb(20 33 61/.25);font-variant-numeric:tabular-nums;width:100%;max-width:640px}
+.board-h{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:18px;letter-spacing:.04em;text-transform:uppercase}
+.board-h span{display:flex;gap:10px;align-items:center}
+.board-h svg{color:#F2B544}
+.board-h em{font-style:normal;color:#F2B544;font-size:16px}
+.board-sub{color:#9FB0D0;font-size:13px;margin:4px 0 14px}
+.board-rows{list-style:none;padding:0;margin:0;display:grid;gap:7px}
+.board-rows li{display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center}
+.b-id{background:#1F5FD1;color:#fff;border-radius:6px;font-weight:800;font-size:13px;padding:5px 7px}
+.flap{display:flex;gap:2px;overflow:hidden}
+.flap b{display:inline-grid;place-items:center;width:.95em;height:1.6em;background:#1B2A4D;border-radius:3px;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#F4EFE6;position:relative;perspective:200px}
+.flap b::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:#0F1A33}
+.flap b.f{animation:flapdown .28s ease-in-out}
+@keyframes flapdown{0%{transform:rotateX(0)}50%{transform:rotateX(90deg);filter:brightness(.6)}100%{transform:rotateX(0)}}
+.board-rows li.delayed .b-st b{color:#F2B544}
+.board-rows li.departed .b-st b{color:#9FB0D0}
+.board-rows li.ontime .b-st b{color:#7ED6A5}
+.b-to{min-width:0}
+.mapbox .board{margin:24px auto;max-width:none;width:calc(100% - 48px)}
+.auth-art .map{display:flex;align-items:center;justify-content:center;padding:24px}
+@media(max-width:1100px){.flap b{width:.8em;font-size:11px}}
+@media(max-width:560px){.board{padding:14px}.flap b{width:.75em;font-size:10px}.b-to b:nth-child(n+13){display:none}.board-rows li{gap:6px}}

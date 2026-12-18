@@ -30,10 +30,10 @@ answer questions about them. Stored by `api/announcements.js` in the same Redis 
 in the browser.
 
 ## Shared routes and announcements (Upstash Redis on Vercel)
-`api/routes.js` stores the route list and `api/announcements.js` the announcements in Redis (helpers in `api/_store.js`). Anyone can read it; saving needs the admin password.
+`api/live.js` stores today's delays, departures and reports (reset daily), `api/routes.js` stores the route list and `api/announcements.js` the announcements in Redis (helpers in `api/_store.js`). Anyone can read it; saving needs the admin password.
 1. In the Vercel project, open **Storage** (or the Marketplace), add **Upstash for Redis**, and connect it to this
    project. It adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
-2. In **Settings → Environment Variables**, add `ADMIN_PASSWORD` (a long password only transport admins know).
+2. In **Settings → Environment Variables**, add `ADMIN_PASSWORD` (admins) and `STAFF_PASSWORD` (transport staff; optional, admins can always use theirs) (a long password only transport admins know).
 3. Redeploy. The Manage Routes page then says "Changes are saved for every student".
 
 ## AI assistant (Gemini)
